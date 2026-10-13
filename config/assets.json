@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "files": [
+    {
+      "path": "templates/rainbow-format.xlsx",
+      "sha256": "272b373eb74a15c36d623bc458e5815aaa9d96b4f278313effb298c371bb9cf4",
+      "role": "layout_reference",
+      "approved": false
+    },
+    {
+      "path": "templates/report-format.xlsx",
+      "sha256": "a75f330f3cff3411062356501781dda32c249e4c63fd3fc42226f498b815bd72",
+      "role": "layout_reference",
+      "approved": false
+    },
+    {
+      "path": "inputs/bank-links.xlsx",
+      "sha256": "d65645ad398b2533e8671e4b097581b2ab794ef664b6c264d84277f0d9c2e344",
+      "role": "bank_sources",
+      "approved": false
+    },
+    {
+      "path": "inputs/baseline-rainbow.xlsx",
+      "sha256": "acc6483fc87a7397cf21ad23cbfbf25733f19d50f0d6aa707b7be9783dbd7f60",
+      "role": "historical_baseline",
+      "approved": false
+    },
+    {
+      "path": "inputs/baseline-report.xlsx",
+      "sha256": "54c91b4e7d20631f95f8f618d53e9a04b18c3d29edd014e730e5763748f85f1d",
+      "role": "historical_baseline",
+      "approved": false
+    }
+  ]
+}

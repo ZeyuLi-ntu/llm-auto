@@ -1,0 +1,110 @@
+{
+  "purpose": "测试专用的历史解析片段；不含运行通过状态，不是本期市场数据，不供采集主流程载入。",
+  "files": [
+    {
+      "fixture": "fx-ICBC.json",
+      "origin": "runs/fx-promo-20260928-i/ICBC/run.json",
+      "source_sha256": "c27d566e2ab7f58cdb9a9552e410990a441e01ecc9e2cfa2b4a1b46545d81632",
+      "fixture_sha256": "21f0269b317b27e7490dc7aa1e13d051a154358ca4822635210c60ea0da9a79f",
+      "bytes": 2150
+    },
+    {
+      "fixture": "fx-SCB.json",
+      "origin": "runs/fx-promo-20260928-i/SCB/run.json",
+      "source_sha256": "1fdfe92591d5fcebf4d0b6d0df98a8a4ddc8e08c96b929e7859ad67a0a51e97c",
+      "fixture_sha256": "3a78bcce25110b64276288e0d7d52c605f04810148e3be8d7e9b6da5f6d6d32a",
+      "bytes": 5003
+    },
+    {
+      "fixture": "fx-CITI.json",
+      "origin": "runs/fx-promo-20260928-i/CITI/run.json",
+      "source_sha256": "93716b551029560a6ea8c7d0ee15ab15e43fbb93dac3bc0a10a8589c37b1f5d6",
+      "fixture_sha256": "e00d7573209e17423449c91757ba8431f735126b14ea3670933f297aa4baba95",
+      "bytes": 9200
+    },
+    {
+      "fixture": "fx-DBS.json",
+      "origin": "runs/fx-promo-20260928-i/DBS/run.json",
+      "source_sha256": "13bef75c3cd55447d4257aacff795f988e3762e735ae8c90d29e0fe80056b0f2",
+      "fixture_sha256": "fd9406a10ede16cf9f916badcff61cf2410521f0a7e545adb0ab5bc75b35b2a7",
+      "bytes": 4761
+    },
+    {
+      "fixture": "fx-HSBC.json",
+      "origin": "runs/fx-promo-20260928-h/HSBC/run.json",
+      "source_sha256": "4d2e83695acbfe8370421f461327aa3b92c0849d672d774ce9f24b838858c623",
+      "fixture_sha256": "9b2e78287679728df318d4b620f4e827a28c2a767ab51d235525b6224a758eed",
+      "bytes": 17804
+    },
+    {
+      "fixture": "fx-BEA.json",
+      "origin": "runs/fx-promo-20260928-d/BEA/run.json",
+      "source_sha256": "1ffdb78e31154a5dc6f2208b6ec3224648f329653f14ffdc3e77d0f6e34009a3",
+      "fixture_sha256": "98b167d9a62a868a500d0e5f11f09aad68022db1249952707c6def4c85806f2b",
+      "bytes": 2126
+    },
+    {
+      "fixture": "fx-CIMB.json",
+      "origin": "runs/fx-promo-20260928-a/CIMB/run.json",
+      "source_sha256": "411697efd756234905fd9db3fd3d3ddede69884c3b5b0c7699a28c9c8567ef43",
+      "fixture_sha256": "fb722c79ec6b4e5ca01e1737e2658bb32ed6f443fab88fa859501fd7f2286ebf",
+      "bytes": 3179
+    },
+    {
+      "fixture": "fx-RHB.json",
+      "origin": "runs/fx-promo-20260928-c/RHB/run.json",
+      "source_sha256": "34c68ef98254ab1e9718c1e458adba5ee9476ffee33221086837daa9483b1000",
+      "fixture_sha256": "9919e1d18c86214acd773c63a1c4e633da3859c640c3b52e24ed47e37a07f590",
+      "bytes": 3714
+    },
+    {
+      "fixture": "fx-SBI.json",
+      "origin": "runs/fx-promo-20260928-c/SBI/run.json",
+      "source_sha256": "2190a74d409d9bb4b0fbe2a177501aa72d69e80cd833b6e46aa41c31b3a376f1",
+      "fixture_sha256": "66a848bd84445eb8134ff87030e81f244d226c35d28a083d57920e5a437177cf",
+      "bytes": 2067
+    },
+    {
+      "fixture": "fx-BOC.json",
+      "origin": "runs/fx-promo-20260928-b/BOC/run.json",
+      "source_sha256": "c26e70cb4a94452ca4b339c58fe2d6ef8c44929b91e070238e84018433dbc4b7",
+      "fixture_sha256": "1d7fade98b23cb33dbeaf9ae1acb9d78cfbc0266a75e7d889b395a5e0aa93356",
+      "bytes": 5013
+    },
+    {
+      "fixture": "board-grouping.json",
+      "origin": "runs/board-personal-scope-20260928-a/run.json",
+      "source_sha256": "4e9d1f0dbd124c02d098dbd91ae05493c4cf29d9c7360cbfb8eeb17a62688c55",
+      "fixture_sha256": "20ea944249e69fa40ce7f53ae7fc2b12036a7ba5ca0223629d326d09a31b07ae",
+      "bytes": 492113
+    },
+    {
+      "fixture": "board-dbs-hlf.json",
+      "origin": "runs/remaining-board-20260928-combined-v2/run.json",
+      "source_sha256": "b5a2de4ea9863f6b54223861c67599bf2e50f5f85fd7e9e0650d87dd1e53351d",
+      "fixture_sha256": "6230c4c3d56652d5e3319e6f772f3f58b0357f62386c309ff5a3c8ad1e39d03f",
+      "bytes": 425748
+    },
+    {
+      "fixture": "bea-cny.json",
+      "origin": "outputs/board-wide-20261007-100917-554369/table-validation-plan.json",
+      "source_sha256": "ab3fe89b89e911f61aa8baa29f8b16f112f7c47415a5396746bf09d54fab7035",
+      "fixture_sha256": "c889d23487616ba199c5d19a17540057052e0600c5af836c40b748737b42fc1b",
+      "bytes": 2736
+    },
+    {
+      "fixture": "fx-layout.json",
+      "origin": "outputs/fx-promo-20260928-c/table-validation-plan.json",
+      "source_sha256": "6d89a3641472d1f7ac64aa8ed3dde5ea41e091408545bc0569799cb34b98e19f",
+      "fixture_sha256": "103c2841986e0c0071c8bd0eae7c37637c7f0274d15f340ccca9ddf5978c799d",
+      "bytes": 8493
+    },
+    {
+      "fixture": "fx-deferred.json",
+      "origin": "runs/fx-promo-combined-20260928-a/run.json",
+      "source_sha256": "7aa722ecd14caba810743bd43a9efc119342529fc212a0bd0bf5257359a1da26",
+      "fixture_sha256": "0360c3327d49998e0ae717f9c62cdcbac60e7b4a98fa4da9fc8086afdabfd98c",
+      "bytes": 4408
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "date": "2026-10-08",
+  "origin": "Original automation delivery; copied before LLM-only migration",
+  "claim": "历史输入与格式对照；不是新LLM版本的核验结果",
+  "sha256": {
+    "raw_report": "54c91b4e7d20631f95f8f618d53e9a04b18c3d29edd014e730e5763748f85f1d",
+    "raw_rainbow": "acc6483fc87a7397cf21ad23cbfbf25733f19d50f0d6aa707b7be9783dbd7f60",
+    "formatted_report": "1010f56ca924bf1885a1850ccfee5acc2e4c910c6e3a5ca77497f9e211abc47b",
+    "formatted_rainbow": "879bb6970b328812ad050f950837ddbcd8656320f606bfe320205be7c836dfb7"
+  }
+}
