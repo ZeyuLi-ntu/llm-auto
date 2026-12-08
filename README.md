@@ -4,6 +4,18 @@
 
 完整流程保留 SGD 促销、挂牌、外币促销、Premier Rates、人工修正、历史滚动、两份 Excel 的插表适配，以及两套格式整理。结果一次交付四份文件：全量调研、全量彩虹表、格式对齐调研、格式对齐彩虹表。原模板和底稿不覆盖。
 
+## 下载哪个文件
+
+打开 [v0.2.1 发布页](https://github.com/ZeyuLi-ntu/llm-auto/releases/tag/v0.2.1)。交接到新电脑时，通常只需下载下面第一项。
+
+| 文件 | 用途 |
+| --- | --- |
+| [框架与四份 Excel](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.1/llm-auto-v0.2.1-with-excel-20261203.zip) | 推荐安装包。附 2026-12-03 的四份 Excel，首次安装会自动选同一期两份全量表作为底稿。 |
+| [截图和运行档案](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.1/llm-auto-run-records-20261203.zip) | 需要查看同一期银行截图、PDF、日志和核验报告时下载。可以单独解压。 |
+| [SHA256SUMS.txt](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.1/SHA256SUMS.txt) | 两个 ZIP 的校验值。可以用 PowerShell 的 `Get-FileHash -Algorithm SHA256` 检查下载文件。 |
+
+发布页的 `Source code (zip)` 和 `Source code (tar.gz)` 由 GitHub 自动生成，适合取版本源码。框架安装包包含交接用 Excel，模型由目标电脑自行下载。
+
 ## 在另一台电脑安装
 
 GitHub 发布包的选择、校验及下载步骤见 [GitHub 下载与复现](docs/GitHub下载与复现.md)。
@@ -76,6 +88,28 @@ Ollama 采用本机回环地址，默认 `http://127.0.0.1:11434`，禁止云端
 保留的规则包括金额上下限及开闭边界、实际期限与展示期限映射、CNH/CNY、产品/客群/渠道区分、DBS 挂牌加点公式、Personal 主报价和排序、专属客群报价、同日更新与跨日插列、历史公式、涨跌箭头、同银行分块、Premier 同步、条款与公告日期。新增银行结构、未知币种或全新模板仍需要修改映射；不能自动适配任意 Excel。
 
 ## 日常操作
+
+### 找回交付和历史记录
+
+| 要找的内容 | 从哪里打开 |
+| --- | --- |
+| 随包的四份 Excel | `inputs/latest-20261203/`。两份全量版用于接续历史，两份格式对齐版用于查看和交付。 |
+| 换电脑前的截图和日志 | 解压运行档案 ZIP，打开 `运行档案/20261203/打开运行档案.html`。保留档案的目录结构，路径会随解压位置自动匹配。 |
+| 新一次运行的四份 Excel 和报告 | `outputs/all-日期-时间-编号/`。先看 `业务完整性检查.html`，再从 `查看运行记录.html` 查来源和阶段日志。 |
+| 本次任务尚未完成的日志 | `runs/all-日期-时间-编号/`。同一天排除临时故障后，可双击 `继续上次全量任务.cmd`。 |
+
+装到新目录时，安装程序会从包内的 `config/input-workbooks.example.json` 生成本机配置。覆盖已有安装时会保留原有设置，请用 `选择处理文件.cmd` 重新指定底稿。截图日志档案用于追溯，接续采集请从全量 Excel 启动新任务。
+
+### 常见问题
+
+| 现象 | 处理方法 |
+| --- | --- |
+| Ollama 已启动，环境检查仍失败 | 运行 `ollama list` 确认 `qwen3.5:4b` 在框架连接的同一服务上。查看 `data/standalone-check.json` 确认端口、模型和结构化测试结果。 |
+| 提示彩虹表或调研表结构不同 | 在 `选择处理文件.cmd` 中成对选择同一期的两份全量 Excel。 |
+| OCBC 外币挂牌取不到数据 | 确认 Google Chrome 可启动，检查官网能否加载利率区，并查看本次运行的 OCBC 日志。 |
+| 文件生成，但报告有待核项 | 在业务完整性报告里核对涉及的银行、币种和期限。失效网址可改利率链接表，改好后启动新任务。 |
+
+### 运行入口
 
 - `一键运行.cmd`：访问官网并执行全部采集与输出。
 - `继续上次全量任务.cmd`：从新项目中已有任务的失败阶段继续。
