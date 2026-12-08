@@ -7,11 +7,24 @@ from market_rates.common import save
 from market_rates.pipeline import evidence_index
 from market_rates.workbook_policy import bank_in_scope
 
-from market_rates.link_registry import rate_url,named_url
+from market_rates.link_registry import rate_url,named_url,entries
 
-def public_sources():
+def public_sources(path=None):
+    from market_rates.runtime import bank_links
+    path=path or bank_links()
     keys={'DBS':['DBS-public'],'POSB':[],'MARI':['MARI-product','MARI-promo'],'TRUST':['TRUST-public']}
-    return {bank:([rate_url('POSB','SGD','board')] if bank=='POSB' else [named_url(key) for key in names]) for bank,names in keys.items() if bank_in_scope(bank)}
+    sources={}
+    for bank,names in keys.items():
+        if not bank_in_scope(bank):continue
+        if bank=='POSB':
+            # This inventory records public evidence only. Use the board pages
+            # actually registered by the user; never assume an SGD row exists.
+            rows=[r for r in entries(path) if r['bank']=='POSB' and r['rate_type']=='board']
+            if not rows:raise ValueError('POSB 挂牌公开来源链接缺失，请检查利率链接表')
+            sources[bank]=list(dict.fromkeys(rate_url(bank,r['currency_hint'],'board',path) for r in rows))
+        else:
+            sources[bank]=[named_url(key,path) for key in names]
+    return sources
 
 
 def collect(out):

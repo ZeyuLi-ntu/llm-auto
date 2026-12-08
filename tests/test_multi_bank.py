@@ -5,12 +5,28 @@ from market_rates.demo import offer
 from market_rates.extraction_contract import dates_in_quote
 from market_rates.multi_bank_extractor import bind_primary_terms,bound,parse_money,rate_value
 from market_rates.multi_bank_validation import matched_offers
+from market_rates.rules import build_views
 
 class MultiBankTests(unittest.TestCase):
+    def test_new_actual_tenor_is_kept_separate_for_template_exclusion(self):
+        four=offer('Singapura Finance','singapura-sgd-online',rate='2.12')
+        four.update(tenor_value=4,valid_to=None)
+        nine=offer('Singapura Finance','singapura-sgd-promo',rate='2.10')
+        nine.update(tenor_value=9,valid_to=None)
+        with self.assertRaisesRegex(ValueError,'4/M'):
+            build_views([four,nine],{}, {},'2026-11-05')
+        groups=build_views([four,nine],{'allow_actual_tenors':True},{},'2026-11-05')['groups']
+        self.assertEqual({g['product_id']:g['display_tenor'] for g in groups},
+                         {'singapura-sgd-online':'4M','singapura-sgd-promo':'9M'})
+
     def test_strict_upper_amount_preserves_fractional_dollar_boundary(self):
         self.assertEqual(bound('< S$100,000',True,upper=True),('100000',False))
         self.assertEqual(bound('≤ S$100,000',False,upper=True),('100000',True))
         with self.assertRaises(ValueError):bound('> S$100,000',True,upper=True)
+
+    def test_open_ended_printed_minimum(self):
+        self.assertEqual(bound('S$100,000 and above',False),('100000',True))
+        self.assertEqual(bound('S$100,000 and above',True,upper=True),(None,False))
 
     def test_cimb_literal_currency_typo_is_bounded(self):
         self.assertEqual(parse_money('$S$10,000'),'10000')

@@ -1,5 +1,8 @@
 """Live SPA tables, linked HSBC PDFs, and bounded original-pixel table tiles."""
+from market_rates.network_retry import goto as network_goto
 from market_rates.link_registry import discovery_folder
+from market_rates.source_recovery import SourceChanged
+from market_rates.semantic_tables import locate
 from market_rates.browser_wait import PAGE_LOAD_TIMEOUT_MS, CONTENT_TIMEOUT_MS, SCREENSHOT_TIMEOUT_MS, PAGE_SETTLE_MS, SCROLL_SETTLE_MS
 import argparse,hashlib,re,shutil
 from pathlib import Path
@@ -64,7 +67,7 @@ def capture(discovery,out,banks=None):
             for key,bank,cur,indices in specs:
                 src=load(discovery_folder(discovery,key)/'source.json');p=ctx.new_page();pid=prefix+key
                 try:
-                    response=p.goto(src.get('final_url',src['url']),wait_until='domcontentloaded',timeout=PAGE_LOAD_TIMEOUT_MS)
+                    response=network_goto(p,src.get('final_url',src['url']),wait_until='domcontentloaded',timeout=PAGE_LOAD_TIMEOUT_MS)
                     if not response or response.status!=200:raise ValueError('Source unavailable '+key)
                     p.locator('table').first.wait_for(state='visible',timeout=CONTENT_TIMEOUT_MS);p.wait_for_timeout(PAGE_SETTLE_MS)
                     if bank=='SCB':
@@ -75,9 +78,8 @@ def capture(discovery,out,banks=None):
                     text=p.locator('body').inner_text();images=[]
                     (ev/(pid+'.html')).write_text(p.content(),encoding='utf8');(ev/(pid+'.txt')).write_text(text,encoding='utf8')
                     for index in indices:
-                        table=p.locator('table').nth(index);table.scroll_into_view_if_needed();p.wait_for_timeout(PAGE_SETTLE_MS)
-                        rows=table.evaluate(PHYSICAL);original=next(t['rows'] for t in src['tables'] if t['index']==index)
-                        if rows!=original:raise ValueError('Source changed since discovery: '+key)
+                        table,identity=locate(p,src,key,index);table.scroll_into_view_if_needed();p.wait_for_timeout(PAGE_SETTLE_MS)
+                        rows=identity['rows']
                         name=('maybank-sgd-board' if bank=='Maybank' else 'bea-'+('sgd' if cur=='SGD' else 'fx-'+('board' if index==0 else 'tier')) if bank=='BEA' else bank.lower()+'-fx-'+str(index))
                         kept=[];ids=[];batch=[];batch_rows=[]
                         overview=prefix+name+'-table.png';shot(p,table,ev/overview);images.append(overview)
@@ -99,7 +101,7 @@ def capture(discovery,out,banks=None):
                             if len(batch)==3:flush()
                             kept.append(cells);batch.append(tr);batch_rows.append(cells)
                         flush();p.evaluate("()=>window.__repairFloating.forEach(([x,v])=>x.style.visibility=v)")
-                        section=dict(id=prefix+name,bank=bank,currency=cur,product_id=name,table=index,rows=kept,task_ids=ids,page_id=pid)
+                        section=dict(id=prefix+name,bank=bank,currency=cur,product_id=name,table=index,dom_table=identity['index'],selection='content',rows=kept,task_ids=ids,page_id=pid)
                         def metadata(label,loc):
                             fn=overview;expected=loc.inner_text().strip()
                             tid=task(name+'-'+label,bank,[[expected]],[fn],pid);tasks[-1].update(kind='text',expected=expected);ids.append(tid);images.append(fn);return expected
@@ -110,7 +112,10 @@ def capture(discovery,out,banks=None):
                             if cur=='FX':
                                 metadata('title',p.get_by_text('Board Rates' if index==0 else 'Tier Rates',exact=True).filter(visible=True).first)
                                 metadata('limit',p.get_by_text('For fixed deposit amount of SGD500,000 equivalent or over, please contact us for the applicable prevailing interest rate.',exact=True).filter(visible=True).first)
-                        if bank=='Maybank':section['valid_from']=effective_date(metadata('date',p.locator('table').nth(index+1)))
+                        if bank=='Maybank':
+                            date_table=p.locator('table').filter(has_text=re.compile(r'^\s*Effective from:\s*\d{1,2}\s+[A-Za-z]+\s+\d{4}\s*$'))
+                            if date_table.count()!=1:raise ValueError('Maybank effective date ambiguous')
+                            section['valid_from']=effective_date(metadata('date',date_table))
                         if bank=='CIMB':
                             heading=table.locator('xpath=preceding::h3[1]')
                             label=metadata('currency',heading)

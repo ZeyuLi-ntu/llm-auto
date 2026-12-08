@@ -1,5 +1,8 @@
 """Remaining modal, mixed product and PDF sources for the wide bank batch."""
+from market_rates.network_retry import goto as network_goto
 from market_rates.link_registry import discovery_folder
+from market_rates.semantic_tables import locate
+from market_rates.source_recovery import SourceChanged
 from market_rates.browser_wait import PAGE_LOAD_TIMEOUT_MS, CONTENT_TIMEOUT_MS, SCREENSHOT_TIMEOUT_MS, PAGE_SETTLE_MS, SCROLL_SETTLE_MS
 import argparse,hashlib,re,shutil
 from pathlib import Path
@@ -10,38 +13,39 @@ from market_rates.common import load,save,digest
 from market_rates.pipeline import evidence_index
 from scripts.capture_board_wave import PHYSICAL,shot
 
-def capture(discovery,out,modern_sources=False,icbc_hlf_modern=False):
+def capture(discovery,out,modern_sources=False,icbc_hlf_modern=False,banks=None):
     discovery=Path(discovery);out=Path(out);ev=out/'evidence';ev.mkdir(parents=True,exist_ok=False);pages=[];sections=[];tasks=[];errors=[]
     now=datetime.now(timezone.utc).isoformat()
     with sync_playwright() as pw:
         b=pw.chromium.launch(headless=True,args=['--disable-http2'])
         try:
             for key,bank,indices in [('CITI-SGD-board','CITI',[7]),('ICBC-others-board','ICBC',[90]),('CIMB-others-board','CIMB',range(7))]:
+                if banks and bank not in banks:continue
                 if modern_sources and bank=='CIMB':continue
                 if icbc_hlf_modern and bank=='ICBC':continue
                 p=b.new_page(viewport={'width':1440,'height':1600},device_scale_factor=1.5);src=load(discovery_folder(discovery,key)/'source.json')
                 try:
-                    r=p.goto(src['url'],wait_until='domcontentloaded',timeout=PAGE_LOAD_TIMEOUT_MS)
+                    r=network_goto(p,src['url'],wait_until='domcontentloaded',timeout=PAGE_LOAD_TIMEOUT_MS)
                     if not r or r.status!=200:raise ValueError('Source unavailable')
                     p.wait_for_timeout(PAGE_SETTLE_MS)
                     if bank=='CITI':p.get_by_text('Click here to view the rates',exact=True).click(timeout=CONTENT_TIMEOUT_MS);p.wait_for_timeout(PAGE_SETTLE_MS)
                     text=p.locator('body').inner_text();images=[]
                     for i in indices:
-                        table=p.locator('table').nth(i)
+                        table,identity=locate(p,src,key,i)
                         if not table.is_visible():raise ValueError('Hidden board table')
                         rows=table.evaluate(PHYSICAL);tid=bank.lower()+'-board-'+str(i);name=tid+'.png'
                         shot(p,table,ev/name);images.append(name)
                         tasks.append(dict(id=tid,bank=bank,kind='grid',expected=rows,images=[name],page_id=key))
-                        sections.append(dict(id=tid,bank=bank,currency='FX' if bank=='CIMB' else 'SGD',product_id=tid,table=i,rows=rows,task_ids=[tid],page_id=key))
+                        sections.append(dict(id=tid,bank=bank,currency='FX' if bank=='CIMB' else 'SGD',product_id=tid,table=i,dom_table=identity['index'],selection='content',rows=rows,task_ids=[tid],page_id=key))
                     (ev/(key+'.html')).write_text(p.content(),encoding='utf8');(ev/(key+'.txt')).write_text(text,encoding='utf8')
                     pages.append(dict(id=key,bank=bank,currency='multi',rate_type='board',url=p.url,text=text,images=images,ok=True,complete=True,captured_at=now,sha256=hashlib.sha256(text.encode()).hexdigest()))
                     print(bank,'captured',flush=True)
-                except Exception as exc:errors.append(dict(bank=bank,error=str(exc)));print(bank,'ERROR',str(exc)[:120],flush=True)
+                except Exception as exc:errors.append(dict(bank=bank,source=key,error=str(exc),code='source_changed' if isinstance(exc,SourceChanged) else 'capture_failed'));print(bank,'ERROR',str(exc)[:120],flush=True)
                 finally:p.close()
         finally:b.close()
     # Modern full runs capture the current RHB PDF (SGD and FX) together in
     # the mandatory remaining-bank stage. Keep the legacy entry point usable.
-    if not modern_sources:
+    if not modern_sources and (not banks or 'RHB' in banks):
         try:
             from market_rates.board_capture import BoardCapture
             from market_rates.rhb_board import capture_sgd_pdf

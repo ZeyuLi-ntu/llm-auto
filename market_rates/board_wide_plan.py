@@ -14,6 +14,7 @@ from .workbook_policy import bank_in_scope,currency_in_scope,presentation_curren
 from .pipeline import check_evidence
 from .table_validation import sha
 from .rules import main_offer,active
+from .amount_rows import same_maybank_usd_board_tier
 from .board_wave import validate_wave
 from .sheet_names import unused_sheet_name
 
@@ -197,6 +198,12 @@ def plan(run_path,out,base):
                         if bank=='SCB' and cur=='USD' and len(group)==3:
                             item['amount']='定期存款挂牌；USD ≥5,000 且≤99,999；personal'
                         matched=[row for row in range(ar,end+1) if s.get(col(bc+1)+str(row))==item['amount']]
+                        # The older report used amount intervals, the formatted
+                        # report shows floors, and the new caption names the
+                        # product. Preserve the same Maybank tier's date cells.
+                        if not matched and bank=='Maybank' and cur=='USD':
+                            matched=[row for row in range(ar,end+1)
+                                     if same_maybank_usd_board_tier(s.get(col(bc+1)+str(row)),item['amount'])]
                         if len(matched)>1:raise ValueError('Duplicate historical condition rows')
                         if matched:current[matched[0]].update(formula=item['formula'],expected=item['expected'])
                         else:new.append(item)

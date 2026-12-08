@@ -58,7 +58,7 @@ def table_rows(page):
 def literal_date(value):
     if value is None:return None
     value=re.sub(r'\s+\d{1,2}:\d{2}\s*(?:AM|PM)?\s*$','',value.strip(),flags=re.I)
-    for form in ['%d-%b-%Y','%d.%m.%Y','%d-%m-%Y','%Y-%m-%d','%d %B %Y']:
+    for form in ['%d-%b-%Y','%d.%b.%Y','%d.%m.%Y','%d-%m-%Y','%Y-%m-%d','%d %B %Y']:
         try:return datetime.strptime(value.strip(),form).date().isoformat()
         except ValueError:pass
     raise ValueError('Unclear effective date: '+value)
@@ -99,9 +99,12 @@ def extract(run,root,config):
             if len(actual)!=len(set(actual)) or sorted(map(str,actual))!=sorted(map(str,ref)):
                 raise ValueError('DOM vs '+lane+' rows disagree: '+bank+'/'+currency+' expected='+repr(ref)+' actual='+repr(actual))
             checks.append(dict(bank=bank,currency=currency,lane=lane,rows=len(ref),passed=True,kind='independent_dom_reference'))
-            basis='annual_nominal' if parsed['annual_basis_text'] and re.search(r'p\.?\s*a\.?|per annum|annual',parsed['annual_basis_text'],re.I) else 'unknown'
+            model_annual=bool(parsed['annual_basis_text'] and re.search(r'p\.?\s*a\.?|per annum|annual',parsed['annual_basis_text'],re.I))
             source_annual=bool(re.search(r'p\.?\s*a\.?|per annum|annual',primary['text'],re.I))
-            if (basis=='annual_nominal')!=source_annual:raise ValueError('Annual unit disagrees with source header: '+bank+'/'+currency+'/'+lane)
+            # A model-supplied annual label is not evidence. Keep the captured
+            # rate for review, but do not insert it into annual-rate outputs.
+            basis='annual_nominal' if model_annual and source_annual else 'unknown'
+            annual_basis_conflict=model_annual!=source_annual
             starts=literal_date(parsed['effective_date_text'])
             # Interpret a independently transcribed numeric header deterministically.
             # Never supply header contents from the other lane or substitute DOM text.
@@ -133,7 +136,7 @@ def extract(run,root,config):
                         evidence=[dict(page_id=p['id'],quote=row['rate_text'] if p==primary else p['text'],locator=p['id']) for p in packet]))
                     lanes[lane]['offers'].append(offer)
             for p in packet:lanes[lane]['inventory'].append(dict(page_id=p['id'],row_count=len(reference) if p==primary else 0,notes='Visible table/eligibility checked'))
-            metadata.append(dict(bank=bank,currency=currency,lane=lane,provider='ollama',model=model,cache_hit=hit,model_calls=0 if hit else 1,
+            metadata.append(dict(bank=bank,currency=currency,lane=lane,provider='ollama',model=model,annual_basis_conflict=annual_basis_conflict,cache_hit=hit,model_calls=0 if hit else 1,
                 input_tokens=0 if hit else raw.get('prompt_eval_count'),output_tokens=0 if hit else raw.get('eval_count'),runtime=runtime_status(config)))
             print(bank,currency,lane,'rows',len(ref),'basis',basis,'cache',hit,flush=True)
             save(root/'progress.json',dict(checks=checks,metadata=metadata))

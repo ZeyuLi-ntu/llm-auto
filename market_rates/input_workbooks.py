@@ -17,6 +17,18 @@ def configuration(path=CONFIG):
     config=load(path) if Path(path).exists() or Path(path)==CONFIG else dict(mode='selected',report='inputs/baseline-report.xlsx',rainbow='inputs/baseline-rainbow.xlsx')
     return dict(config,**{k:str(project_path(config[k])) if config.get(k) else '' for k in ('report','rainbow')})
 
+def resolve_inputs(config, root=ROOT):
+    """Only a published full delivery may become the automatic next input."""
+    if config['mode']=='selected':
+        return config
+    pointer=Path(root)/'outputs/latest-all.json'
+    if pointer.is_file():
+        from .delivery import verify_delivery
+        files=verify_delivery(load(pointer)['output'])['files']
+        return dict(mode='selected',report=files['raw_report'],rainbow=files['raw_rainbow'])
+    return dict(mode='selected',report=str(Path(root)/'inputs/baseline-report.xlsx'),
+                rainbow=str(Path(root)/'inputs/baseline-rainbow.xlsx'))
+
 def validate(report,rainbow):
     books={}
     for kind,path,required in [('report',report,REPORT_SHEETS),('rainbow',rainbow,RAINBOW_SHEETS)]:

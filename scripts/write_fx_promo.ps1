@@ -77,9 +77,11 @@ try{
     else{$previewStart=[int]$h.date_rows[0];$previewEnd=[Math]::Min($previewStart+5,[int]$h.max_row)}
     Picture $s ($s.Cells.Item($previewStart,$bc).Address($false,$false)+':'+$s.Cells.Item($previewEnd,$cc+2).Address($false,$false)) ($h.currency+'-promo-preview')
    }
-   $s=$w.Worksheets.Item('最高报价汇总 ');$s.Range('B73:P73').Copy()|Out-Null;$s.Range('B75:P75').PasteSpecial(-4122)|Out-Null;Put $s $p.summary;$s.Range('B27').Value2='美元促销利率市场调研 '+$p.as_of;$s.Range('E27').Value2=[double]([datetime]::Parse($p.as_of).ToOADate());$s.Range('E27').NumberFormat='yyyy-mm-dd';$s.Range('I29:I38').WrapText=$true;$s.Range('O69:P75').WrapText=$true
+   $s=$w.Worksheets.Item('最高报价汇总 ');$s.Range('B73:P73').Copy()|Out-Null;$s.Range('B75:P75').PasteSpecial(-4122)|Out-Null;Put $s $p.summary;$s.Range('B27').Value2='美元促销利率市场调研 '+$p.as_of;$s.Range('E27').Value2=[double]([datetime]::Parse($p.as_of).ToOADate());$s.Range('E27').NumberFormat='yyyy-mm-dd'
+   Set-FxCellLayout $s.Range('I29:I38') $true
+   Set-FxCellLayout $s.Range('O69:P75') $true
    foreach($r in @(69,70,71,72,73,75)){$s.Rows.Item($r).RowHeight=84}
-   $s.Range('B69:P75').VerticalAlignment=-4108
+   Set-FxCellLayout $s.Range('B69:P75') $null -4108
    Format-FxNoticeRows $w $p
    $excel.CalculateFull();foreach($c in $p.summary){TestCell $s $c.address $c.expected}
    Format-FxSummary $s

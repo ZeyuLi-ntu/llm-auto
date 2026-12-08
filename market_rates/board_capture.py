@@ -1,4 +1,5 @@
 """Text tasks with one shared overview per table, never per row or cell."""
+from market_rates.network_retry import goto as network_goto
 import hashlib,re
 from time import monotonic
 from datetime import datetime, timezone, timedelta
@@ -16,7 +17,7 @@ class BoardCapture:
 
     def open(self,context,bank,key,url):
         p=context.new_page();p.set_default_timeout(CONTENT_TIMEOUT_MS)
-        resp=p.goto(url,wait_until='domcontentloaded',timeout=PAGE_LOAD_TIMEOUT_MS)
+        resp=network_goto(p,url,wait_until='domcontentloaded',timeout=PAGE_LOAD_TIMEOUT_MS)
         if not resp or resp.status>=400:raise ValueError('Source unavailable: '+url)
         p.wait_for_timeout(PAGE_SETTLE_MS)
         page=dict(id=self.prefix+key,bank=bank,currency='multi',rate_type='board',url=p.url,ok=True,complete=True,

@@ -12,7 +12,14 @@ def capture_between(page,spec,image_path):
         if(leaves.length!==1)throw Error('Section heading missing or ambiguous: '+pattern);
         return leaves[0];
       }
-      const start=one(spec.start),end=one(spec.end),context=one(spec.context);
+      const end=one(spec.end),context=one(spec.context);
+      let start;
+      try{start=one(spec.start)}catch(err){
+        if(!spec.fallback_table_start)throw err;
+        const candidates=[...document.querySelectorAll('table')].filter(t=>visible(t)&&spec.table_headers.every(h=>clean(t.innerText).includes(h)));
+        if(candidates.length!==1||candidates[0].rows.length<2)throw err;
+        start=candidates[0];
+      }
       if(!(start.compareDocumentPosition(end)&Node.DOCUMENT_POSITION_FOLLOWING))throw Error('Reversed section boundaries');
       const range=document.createRange();range.setStartBefore(start);range.setEndBefore(end);
       const tables=[...document.querySelectorAll('table')].filter(t=>visible(t)&&range.intersectsNode(t)&&spec.table_headers.every(h=>clean(t.innerText).includes(h)));

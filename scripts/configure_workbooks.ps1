@@ -10,9 +10,13 @@ $python=Join-Path $project '.venv/Scripts/python.exe'
 if ($LASTEXITCODE -ne 0) { throw 'Run install.ps1 first.' }
 $cfg=Get-Content 'config/input-workbooks.local.json' -Raw -Encoding UTF8|ConvertFrom-Json
 $plan=@{report_output=(Join-Path $project 'inputs/baseline-report.xlsx');rainbow_output=(Join-Path $project 'inputs/baseline-rainbow.xlsx')}
-if (Test-Path 'outputs/latest-fx-promo.json') {
- $latest=Get-Content 'outputs/latest-fx-promo.json' -Raw -Encoding UTF8|ConvertFrom-Json
- $plan=Get-Content (Join-Path $latest.output 'table-validation-plan.json') -Raw -Encoding UTF8|ConvertFrom-Json
+if (Test-Path 'outputs/latest-all.json') {
+ $latest=Get-Content 'outputs/latest-all.json' -Raw -Encoding UTF8|ConvertFrom-Json
+ $deliveryPath=Join-Path $latest.output 'delivery.json'
+ if(Test-Path -LiteralPath $deliveryPath){
+   $delivery=Get-Content -LiteralPath $deliveryPath -Raw -Encoding UTF8|ConvertFrom-Json
+   $plan=@{report_output=$delivery.files.raw_report;rainbow_output=$delivery.files.raw_rainbow}
+ }
 }
 $form=New-Object Windows.Forms.Form
 $form.Text='选择要处理的Excel';$form.Size=New-Object Drawing.Size(790,285);$form.StartPosition='CenterScreen';$form.FormBorderStyle='FixedDialog';$form.MaximizeBox=$false

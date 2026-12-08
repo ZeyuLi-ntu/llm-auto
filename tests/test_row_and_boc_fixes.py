@@ -2,7 +2,7 @@ from tests.fixtures import historical
 import copy,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
-from market_rates.amount_rows import same_amount
+from market_rates.amount_rows import same_amount, same_maybank_usd_board_tier
 from market_rates.board_cleanup import plan
 from market_rates.common import load
 from market_rates.fx_promo import normalize_fx,promotion_dates
@@ -19,6 +19,14 @@ class RowAndBocFixTests(unittest.TestCase):
         b='挂牌；USD ≥10,000 且≤24,999；personal'
         self.assertTrue(same_amount('25,000以下',b,'DBS',[b]))
         self.assertFalse(same_amount('25,000以下',b,'DBS',[b,'USD ≥5,000 且≤24,999']))
+    def test_maybank_usd_old_ranges_match_new_tiers(self):
+        for old,new in [('10k-50k','USD ≥10,000'),('50k-100k','USD ≥50,000'),
+                        ('100k以上','USD ≥100,000')]:
+            self.assertTrue(same_maybank_usd_board_tier(old,new))
+            self.assertTrue(same_maybank_usd_board_tier(new,old))
+        self.assertFalse(same_maybank_usd_board_tier('10k-50k','USD ≥50,000'))
+        self.assertFalse(same_maybank_usd_board_tier('10k-100k','USD ≥10,000'))
+        self.assertFalse(same_maybank_usd_board_tier('SGD ≥10,000','USD ≥10,000'))
     def fixture(self):
         return {'USD挂牌':{'B2':'Tenor: 1 month','B4':'CIMB','C4':'10k-50k','D4':'-','E4':'0.027','C5':'USD ≥10,000','D5':'-','E5':'-','C6':'USD ≥10,000 且≤10,000','D6':'0.0285','E6':'-','H3':'当日增幅'},
                 'CNY挂牌':{'A2':'Tenor: 1 month','A4':'Maybank','B4':'CNY ≥1000','C4':'0.01','D4':'0.01','B5':'挂牌；CNY ≥1000；personal','C5':'0.02','D5':'0.02','H3':'当日增幅'},

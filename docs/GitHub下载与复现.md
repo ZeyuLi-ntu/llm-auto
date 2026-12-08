@@ -4,7 +4,7 @@
 
 ## 下载哪一个包
 
-- 日常安装：在 Releases 下载 `llm-auto-v0.2.0.zip`，或者在仓库点击 Code → Download ZIP。解压后打开其中的 `llm-auto` 文件夹。
+- 日常安装：在 Releases 选择目标版本并下载 ZIP，或者在仓库点击 Code → Download ZIP。解压后打开包含 `首次安装.cmd` 的目录。
 - 查看本次结果：下载独立的 `llm-auto-results-20261013.zip`。其中的四份 Excel 使用 2026-10-13 已核验资料重建，不代表下载当天的市场利率，也不是恢复全部采集记录的备份。
 - 完整归档：下载全部 `llm-auto-backup.zip.001`、`.002` 等分卷，以及 `backup-index.json`、`backup-manifest.json`、`restore_backup.py`、`RESTORE.txt`。包含源码、两次本期运行的采集原文与过程记录、输出文件、模型响应缓存、验证记录、Ollama 0.34.4 和当前 `qwen3.5:4b` 模型权重。
 - 对照校验：发布页附有 `SHA256SUMS.txt` 和文件清单。源码与结果两个 ZIP 可独立解压；完整归档分卷需要全部下载，再使用附带恢复脚本，详见 `RESTORE.txt`。
@@ -17,7 +17,7 @@
 
 ## 在另一台电脑运行
 
-1. 准备 Windows 10/11、Python 3.11 或更高版本、桌面 Microsoft Excel 和 Ollama。
+1. 准备 Windows 10/11、Python 3.11 或更高版本、桌面 Microsoft Excel、Google Chrome 和 Ollama。OCBC 外币挂牌使用 Chrome。
 2. 将源码解压到本地可写目录，双击 `首次安装.cmd`，等待依赖和浏览器安装完成。
 3. 在 Ollama 下载 `qwen3.5:4b`，例如运行 `ollama pull qwen3.5:4b`。框架只向模型发送文字。
 4. 双击 `检查本机运行环境.cmd`。检查通过后，双击 `一键运行.cmd`，重新访问官网并生成本次四份 Excel。

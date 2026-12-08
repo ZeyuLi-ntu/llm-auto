@@ -1,4 +1,5 @@
 """OCBC / HL Bank / SBI: discover official linked terms on every fresh run."""
+from market_rates.network_retry import goto as network_goto
 from market_rates.runtime import bank_links
 from market_rates.browser_wait import PAGE_LOAD_TIMEOUT_MS, CONTENT_TIMEOUT_MS, SCREENSHOT_TIMEOUT_MS, PAGE_SETTLE_MS, SCROLL_SETTLE_MS
 import argparse
@@ -35,7 +36,7 @@ def configuration(links,out):
                         if route.request.is_navigation_request() and not allowed(route.request.url,[domain]):route.abort()
                         else:route.continue_()
                     page.route('**/*',guard)
-                    response=page.goto(url,wait_until='domcontentloaded',timeout=PAGE_LOAD_TIMEOUT_MS)
+                    response=network_goto(page,url,wait_until='domcontentloaded',timeout=PAGE_LOAD_TIMEOUT_MS)
                     page.wait_for_timeout(PAGE_SETTLE_MS)
                     if not response or response.status>=400:raise ValueError('Official page unavailable: '+url)
                     refs=page.locator('a[href]').evaluate_all('els=>els.map(e=>({text:e.innerText,url:e.href}))')
@@ -48,7 +49,7 @@ def configuration(links,out):
                 if bank=='HLB':units.append(dict(selector='.promotioncategoryanddate',product_ids=[pid],kind='terms'))
                 cfg['sources'].append(source(bank+'-rates',url,capture_units=units,settle_ms=1500))
                 patterns={'OCBC':[(r'^Terms and conditions governing OCBC SGD Time Deposit Promotional\s+Rates$','primary')],
-                          'HLB':[(r'^Online FD Terms & Conditions$','primary'),(r'^Branch FD Terms & Conditions$','primary'),(r'^SA FD HK Terms & Conditions$','bonus')],
+                          'HLB':[(r'^Online FD Terms & Conditions$','primary'),(r'^Branch FD Terms & Conditions$','primary'),(r'^SA[_ ]FD\s*HK\s*Terms\s*&\s*Conditions$','bonus')],
                           'SBI':[]}[bank]
                 for n,(pattern,role) in enumerate(patterns):
                     urls=list(dict.fromkeys(x['url'] for x in refs if re.search(pattern,x['text'].strip(),re.I)))
@@ -69,7 +70,8 @@ def main():
         save(root/'run.json',run);evidence_index(pages,root/'evidence');print({'pages':len(pages),'errors':errors},flush=True)
         if errors:raise ValueError('Capture errors must be resolved before extraction')
     else:
-        run=load(root/'run.json');cfg=load(root/'config.snapshot.json');check_evidence(run,root/'evidence')
+        from market_rates.capture_recovery import recover_pilot_capture
+        run,cfg=recover_pilot_capture(root);check_evidence(run,root/'evidence')
         if any(not e.startswith('TERMS_REVIEW:') for e in run['errors']):raise ValueError('Capture errors must be resolved before extraction')
     if a.capture_only:return
     for bank in ([a.bank] if a.bank else cfg['expected_banks']):

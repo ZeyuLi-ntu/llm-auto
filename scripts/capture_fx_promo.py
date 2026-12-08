@@ -1,4 +1,5 @@
 """Capture registered foreign-currency promotions and their eligibility evidence locally."""
+from market_rates.network_retry import get as network_get
 from market_rates.runtime import bank_links
 import argparse,re,hashlib,shutil
 from pathlib import Path
@@ -11,13 +12,16 @@ from market_rates.browser_wait import CONTENT_TIMEOUT_MS,PAGE_SETTLE_MS,PAGE_LOA
 from market_rates.common import load,save,digest
 from market_rates.link_registry import rate_url
 from scripts.capture_board_wave import PHYSICAL
+from market_rates.semantic_tables import locate
 
 def capture(out,banks):
     out=Path(out);out.mkdir(parents=True,exist_ok=True)
     def link(bank,cur='others'):return rate_url(bank,cur,'promo')
     failures=[]
     for bank in banks:
-        if (out/bank/'run.json').exists():print(bank,'captured already',flush=True);continue
+        if (out/bank/'run.json').exists():
+            from market_rates.source_recovery import checked_capture
+            checked_capture(out/bank);print(bank,'captured already',flush=True);continue
         if (out/bank).exists():
             (out/bank).rename(out/(bank+'-failed-'+datetime.now().strftime('%H%M%S%f')))
         batch=BoardCapture(out/bank);batch.prefix=out.name+'-'+bank+'-'
@@ -36,7 +40,7 @@ def capture(out,banks):
                     if len(matches)!=1:raise ValueError('Current official terms missing or ambiguous: '+name)
                     url=matches[0];host=urlsplit(p.url).hostname;target=urlsplit(url).hostname
                     if not (target==host or target.endswith('.'+host.removeprefix('www.'))):raise ValueError('Terms left the bank domain')
-                    response=ctx.request.get(url,timeout=PAGE_LOAD_TIMEOUT_MS)
+                    response=network_get(ctx.request,url,timeout=PAGE_LOAD_TIMEOUT_MS)
                     if not response.ok:raise ValueError('Terms HTTP '+str(response.status))
                     fn=batch.prefix+name+'.pdf';(batch.ev/fn).write_bytes(response.body())
                     with pymupdf.open(batch.ev/fn) as pdf:r=dict(url=url,text='\n'.join(pg.get_text() for pg in pdf))
@@ -66,8 +70,8 @@ def capture(out,banks):
                             ids.append(batch.task(pdfpage,key,text,image,'text'));batch.tasks[-1]['comparison_profile']='promo-terms';ev.append(dict(page_id=pdfpage['id'],quote=text,locator=key))
                     (batch.ev/(pdfpage['id']+'.txt')).write_text(r['text'],encoding='utf8');batch.pages.append(pdfpage);doc.close();return ids,ev
                 if bank=='BEA':
-                    p,page=open_page('tier',link(bank));p.locator('table').nth(1).wait_for(state='visible')
-                    tid,te=txt('tier-heading',r'^Tier Rates$');table=p.locator('table').nth(1);grid=table.evaluate(PHYSICAL)
+                    p,page=open_page('tier',link(bank));p.locator('table').first.wait_for(state='visible')
+                    tid,te=txt('tier-heading',r'^Tier Rates$');table,_=locate(p,{'bank':bank},'BEA-others-board',1,compare=False);grid=table.evaluate(PHYSICAL)
                     selected=[i for i,row in enumerate(grid) if i<2 or (len(row)>2 and row[1]!='JPY')]
                     rows,ids=batch.table(p,page,'tier',table,selected,group_size=1)
                     nid,ne=txt('negotiation',r'^For fixed deposit amount of SGD500,000')
@@ -198,9 +202,10 @@ def capture(out,banks):
                     section('new-funds',rows,ids,ev,currency='USD');batch.finish(p,page);p.close()
                 else:raise ValueError('Adapter not implemented '+bank)
                 r=batch.save();r['source_file_hashes']={f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in batch.ev.glob('*.pdf')};save(batch.out/'run.json',r);print(bank,'COMPLETE',flush=True)
-            except Exception as e:save(batch.out/'capture-error.json',dict(bank=bank,error=str(e)));failures.append(bank);print(bank,'FAILED',str(e)[:250],flush=True)
+            except Exception as e:save(batch.out/'capture-error.json',dict(bank=bank,error=str(e)));failures.append((bank,e));print(bank,'FAILED',str(e)[:250],flush=True)
             finally:b.close()
-    if failures:raise ValueError('Incomplete: '+','.join(failures))
+    from market_rates.capture_recovery import raise_capture_failures
+    raise_capture_failures(failures)
 
 if __name__=='__main__':
     a=argparse.ArgumentParser();a.add_argument('--out',required=True);a.add_argument('--banks',default='BEA,CIMB,RHB,SBI,SCB,ICBC,HSBC');x=a.parse_args();capture(x.out,x.banks.split(','))

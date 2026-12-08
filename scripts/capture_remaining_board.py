@@ -1,4 +1,5 @@
 """Capture remaining board sources with text tasks and shared table/PDF overviews."""
+from market_rates.network_retry import get as network_get
 from market_rates.runtime import bank_links
 import argparse,hashlib,re,traceback
 from datetime import datetime,timezone
@@ -11,6 +12,7 @@ from market_rates.browser_wait import PAGE_LOAD_TIMEOUT_MS,CONTENT_TIMEOUT_MS,PA
 from market_rates.common import load,save
 from market_rates.link_registry import rate_url
 from scripts.capture_board_wave import PHYSICAL
+from market_rates.semantic_tables import under_heading
 
 FX={'USD','AUD','NZD','CAD','HKD','EUR','GBP','CNY','CNH'}
 UOB_NAMES={'US DOLLAR':'USD','AUSTRALIAN DOLLAR':'AUD','BRITISH POUND':'GBP','CANADIAN DOLLAR':'CAD','EURO':'EUR','HONG KONG DOLLAR':'HKD','NEW ZEALAND DOLLAR':'NZD','CHINESE RENMINBI (OFFSHORE)':'CNH'}
@@ -29,6 +31,8 @@ def capture(root,banks):
             # Runs created before the SGD PDF adapter captured only RHB FX.
             # Never accept one of those as a completed current RHB capture.
             if capture_is_reusable(bank,prior):
+                from market_rates.source_recovery import checked_capture
+                checked_capture(root/bank)
                 print(bank,'REUSED completed capture',flush=True);continue
             print('RHB 旧采集缺少新币 PDF 范围，将保留旧证据并重新采集',flush=True)
             retry=root/(bank+'-layout-retry')
@@ -90,11 +94,13 @@ def capture(root,banks):
                     p,page=batch.open(ctx,bank,'sgd',rate_url('CIMB','SGD','board'))
                     boards=p.locator('table').filter(has_text='Board Rates').filter(visible=True)
                     if boards.count()!=2:raise ValueError('CIMB conventional and Islamic board tables required')
-                    for index,table in enumerate(boards.all()):
+                    for index in range(2):
+                        label='CIMB SGD Islamic Fixed Deposit Rates' if index else 'CIMB SGD Fixed Deposit Rates'
+                        table=under_heading(boards,label)
                         key='sgd' if index==0 else 'sgd-islamic';rows,ids=batch.table(p,page,key,table)
-                        title=p.get_by_text('CIMB SGD Islamic Fixed Deposit Rates' if index else 'CIMB SGD Fixed Deposit Rates',exact=True).filter(visible=True).last
+                        title=p.get_by_text(label,exact=True).filter(visible=True).last
                         tid,ev=batch.text(p,page,key+'-title',title)
-                        note=p.get_by_text(re.compile(r'A minimum placement of S\$5,000 is required')).filter(visible=True).nth(index)
+                        note=under_heading(p.get_by_text(re.compile(r'A minimum placement of S\$5,000 is required')).filter(visible=True),label)
                         nid,ne=batch.text(p,page,key+'-minimum',note)
                         if '5,000' not in ne['quote']:raise ValueError('CIMB short tenor minimum changed')
                         section(key,'SGD',rows,ids+[tid,nid],page,'cimb-sgd',islamic=index==1,extra_evidence=[ev,ne])
@@ -107,7 +113,7 @@ def capture(root,banks):
                     tid,ev=batch.text(p,page,'effective-date',loc);date=datetime.strptime(re.search(r'\d{1,2}-[A-Za-z]{3}-\d{4}',ev['quote'])[0],'%d-%b-%Y').date().isoformat()
                     section('hkd','HKD',rows,ids+[tid],page,'hlb-hkd',source_date=date,valid_from=date,extra_evidence=[ev]);batch.finish(p,page);p.close()
                 elif bank=='RHB':
-                    response=ctx.request.get(rate_url('RHB','others','board'),timeout=PAGE_LOAD_TIMEOUT_MS)
+                    response=network_get(ctx.request,rate_url('RHB','others','board'),timeout=PAGE_LOAD_TIMEOUT_MS)
                     if not response.ok:raise ValueError('RHB PDF HTTP '+str(response.status))
                     blob=response.body();name=batch.prefix+'source.pdf';(batch.ev/name).write_bytes(blob)
                     doc=pymupdf.open(stream=blob,filetype='pdf')
@@ -147,9 +153,10 @@ def capture(root,banks):
                 batch.save();print(bank,'COMPLETE',flush=True)
             except Exception as exc:
                 save(root/bank/'capture-error.json',dict(bank=bank,error=str(exc)));print(bank,'FAILED',str(exc)[:500],flush=True)
-                failures.append(bank)
+                failures.append((bank,exc))
             finally:browser.close()
-    if failures:raise ValueError('采集未完成：'+', '.join(failures)+'；重试会保留已完成银行和失败证据')
+    from market_rates.capture_recovery import raise_capture_failures
+    raise_capture_failures(failures)
 
 if __name__=='__main__':
     a=argparse.ArgumentParser();a.add_argument('--out',required=True);a.add_argument('--banks',default='DBS,UOB,RHB,SBI,CIMB,HLB');x=a.parse_args();capture(x.out,x.banks.split(','))

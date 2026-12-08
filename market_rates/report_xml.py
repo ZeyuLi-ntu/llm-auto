@@ -191,7 +191,7 @@ class Sheet:
         cf = ET.Element(M + 'conditionalFormatting', sqref=' '.join(refs))
         rule = ET.SubElement(cf, M + 'cfRule', type='iconSet', priority='1')
         icons = ET.SubElement(rule, M + 'iconSet', iconSet='3Arrows', showValue='1', reverse='0')
-        ET.SubElement(icons, M + 'cfvo', type='num', val='0')
+        ET.SubElement(icons, M + 'cfvo', type='min')
         ET.SubElement(icons, M + 'cfvo', type='num', val='0', gte='1')
         ET.SubElement(icons, M + 'cfvo', type='num', val='0', gte='0')
         for other in self.root.findall(M + 'conditionalFormatting/' + M + 'cfRule'):
@@ -244,6 +244,27 @@ class Sheet:
                     merges.remove(merge)
                 else:
                     seen.add(merge.get('ref'))
+            # Row consolidation can map a second bank block into an existing
+            # merged bank label. Excel refuses a workbook with nested merges,
+            # even though XML readers can parse it. Retain the outer range only
+            # when the nested anchor carries no distinct cell value.
+            def bounds(node):
+                start, _, end = node.get('ref').partition(':')
+                a, b = pos(start), pos(end or start)
+                return (a[0], a[1], b[0], b[1], start)
+            for outer in list(merges):
+                if outer not in merges:continue
+                r1,c1,r2,c2,anchor=bounds(outer)
+                for inner in list(merges):
+                    if inner is outer or inner not in merges:continue
+                    s1,d1,s2,d2,other=bounds(inner)
+                    if max(r1,s1)>min(r2,s2) or max(c1,d1)>min(c2,d2):continue
+                    if r1<=s1<=s2<=r2 and c1<=d1<=d2<=c2:
+                        if other!=anchor and self.value(s1,d1) is not None:
+                            raise ValueError(f'Overlapping merged labels in {self.name}: {outer.get("ref")} / {inner.get("ref")}')
+                        merges.remove(inner)
+                    elif not (s1<=r1<=r2<=s2 and d1<=c1<=c2<=d2):
+                        raise ValueError(f'Partially overlapping merged ranges in {self.name}: {outer.get("ref")} / {inner.get("ref")}')
             merges.set('count', str(len(merges)))
         cols = self.root.find(M + 'cols')
         if cols is not None:

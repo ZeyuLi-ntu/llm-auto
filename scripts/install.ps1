@@ -1,13 +1,50 @@
-param([string]$Python='python',[switch]$SkipBrowser)
+param([string]$Python,[switch]$SkipBrowser)
 $ErrorActionPreference='Stop'
 $project=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 Set-Location -LiteralPath $project
-& $Python -c "import sys; assert sys.version_info >= (3,11), 'Python 3.11+ required'"
-if ($LASTEXITCODE -ne 0) { throw 'Install Python 3.11+ first.' }
+function Test-PythonVersion([string]$Executable,[string[]]$Flags=@()) {
+    $oldPreference=$ErrorActionPreference
+    try {
+        $ErrorActionPreference='SilentlyContinue'
+        & $Executable @Flags -c "import sys; sys.exit(sys.version_info < (3,11))" 2>$null | Out-Null
+        return ($LASTEXITCODE -eq 0)
+    } catch {
+        return $false
+    } finally {
+        $ErrorActionPreference=$oldPreference
+    }
+}
 $ratePython=Join-Path $project '.venv/Scripts/python.exe'
-if (-not (Test-Path -LiteralPath $ratePython)) {
- & $Python -m venv .venv
- if ($LASTEXITCODE -ne 0) { throw 'Could not create virtual environment.' }
+if (Test-Path -LiteralPath $ratePython) {
+    if (-not (Test-PythonVersion $ratePython)) {
+        throw 'The existing .venv cannot run Python 3.11+. Rename .venv and run First Install again. Keep the project data and settings.'
+    }
+} else {
+    $pythonFlags=@()
+    if ($Python) {
+        $explicit=Get-Command -Name $Python -CommandType Application -ErrorAction SilentlyContinue
+        if (-not $explicit -or -not (Test-PythonVersion $explicit.Source)) {
+            throw 'The specified Python must be an installed Python 3.11+ executable.'
+        }
+        $Python=$explicit.Source
+    } else {
+        $launcher=Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue
+        if ($launcher -and (Test-PythonVersion $launcher.Source @('-3'))) {
+            $Python=$launcher.Source
+            $pythonFlags=@('-3')
+        } else {
+            foreach ($candidate in (Get-Command python.exe -CommandType Application -All -ErrorAction SilentlyContinue)) {
+                if ($candidate.Source -notlike '*\Microsoft\WindowsApps\*' -and (Test-PythonVersion $candidate.Source)) {
+                    $Python=$candidate.Source
+                    break
+                }
+            }
+        }
+        if (-not $Python) { throw 'Install Python 3.11+ and enable the Python launcher or Add Python to PATH, then run First Install again.' }
+    }
+    Write-Output "Creating .venv using $Python $pythonFlags"
+    & $Python @pythonFlags -m venv .venv
+    if ($LASTEXITCODE -ne 0) { throw 'Could not create virtual environment.' }
 }
 & $ratePython -m pip install --index-url https://pypi.org/simple -r requirements.lock
 if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }

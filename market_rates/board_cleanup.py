@@ -6,7 +6,7 @@ from .common import load,save
 from .xlsx_read import read_xlsx,merged_ranges
 from .board_plan import col,cell_number
 from .board_batch_plan import label_tenor
-from .amount_rows import amount_identity,same_amount
+from .amount_rows import amount_identity,same_amount,maybank_usd_board_tier
 
 def number(v):return isinstance(cell_number(v),(float,int)) and not isinstance(v,bool)
 
@@ -57,10 +57,10 @@ def plan(report,out):
                 if bank=='HSBC' and '挂牌' in name:
                     excluded += [r for r,label in labels.items() if re.search('premier|卓越',label,re.I)]
                 if bank=='Maybank' and name=='USD挂牌':
-                    # Retain only explicitly identified ordinary FX deposit
-                    # tiers; old unlabelled/product-mixed rows stay in the input
-                    # workbook archive, not in the current ordinary-rate table.
-                    excluded += [r for r,label in labels.items() if label and ('外币定存挂牌' not in label or re.search('isavvy',label,re.I))]
+                    # A formatted input shows only the amount floor. Those
+                    # three verified tiers still carry historical date cells.
+                    excluded += [r for r,label in labels.items() if label and
+                                 (maybank_usd_board_tier(label) is None or re.search('isavvy',label,re.I))]
                 if '促销' in name:
                     keep=[]
                     if bank=='ICBC':

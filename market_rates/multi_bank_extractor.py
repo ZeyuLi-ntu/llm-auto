@@ -32,6 +32,10 @@ def parse_money(value):
 def bound(value,inclusive,upper=False):
     if value=='null':value=None  # Some local JSON-schema engines stringify JSON null.
     if value is None:return None,False if upper else inclusive
+    if re.search(r'\s+and above\s*$',value,re.I):
+        if upper:return None,False
+        value=re.sub(r'\s+and above\s*$','',value,flags=re.I)
+        inclusive=True
     match=re.match(r'^\s*(<=|>=|<|>|≤|≥)\s*(.+)$',value)
     if match:
         operator,value=match.groups()
@@ -110,6 +114,49 @@ def rate_value(value):
     if not m:raise ValueError('Not a single literal rate: '+repr(value))
     if not Decimal('0')<=Decimal(m[1])<=Decimal('25'):raise ValueError('Rate unit outside bounds')
     return str(Decimal(m[1]).normalize())
+
+def icbc_rate_rows(source):
+    """Read both ICBC SGD promotion matrices with their printed amount headers.
+
+    The flattened page text is still a regular table. A literal matrix parser
+    prevents a language model from silently omitting entire rate columns.
+    Any changed layout fails closed so it can be inspected rather than guessed.
+    """
+    text=compact(source.replace('\xa0',' '))
+    sections=re.split(r'\b(Counter Promotion Rates|E-Banking Promotion Rates)\b',text,flags=re.I)
+    if len(sections)!=5:
+        raise ValueError('ICBC promotion tables changed; expected counter and E-Banking sections')
+    rows=[]
+    for title,part in ((sections[1],sections[2]),(sections[3],sections[4])):
+        online=title.casefold().startswith('e-banking')
+        headers=(
+            [r'SGD500\s*\(inclusive\)\s*to\s*SGD20K',
+             r'SGD20K\s*\(inclusive\)\s*to\s*SGD200K',
+             r'SGD200K\s*\(inclusive\)\s*&\s*Above'] if online else
+            [r'SGD20K\s*\(inclusive\)\s*to\s*SGD200K',
+             r'SGD200K\s*\(inclusive\)\s*&\s*Above'])
+        bounds=[]
+        for pattern in headers:
+            match=re.search(pattern,part,re.I)
+            if not match:raise ValueError('ICBC amount header changed: '+pattern)
+            numbers=re.findall(r'SGD\s*\d+(?:\.\d+)?[Kk]?',match[0],re.I)
+            if len(numbers) not in (1,2):raise ValueError('ICBC amount header ambiguous')
+            bounds.append((numbers[0],numbers[1] if len(numbers)==2 else None))
+        found=list(re.finditer(r'\b(1\s*month|3\s*months?|6\s*months?|9\s*months?|1\s*year)\b',part,re.I))
+        if len(found)!=5:raise ValueError('ICBC tenor rows changed')
+        for index,match in enumerate(found):
+            end=found[index+1].start() if index+1<len(found) else len(part)
+            cells=re.findall(r'(?<![\d.])\d+(?:\.\d+)?%',part[match.end():end])
+            if len(cells)!=len(bounds):raise ValueError('ICBC rate column count changed')
+            tenor='12 months' if 'year' in match[0].lower() else compact(match[0])
+            for cell,(minimum,maximum) in zip(cells,bounds):
+                rows.append(dict(tenor_text=tenor,rate_text=cell,annual_label=title,
+                                 currency_text='SGD',audience='personal',minimum_text=minimum,
+                                 maximum_text=maximum,min_inclusive=True,max_inclusive=False,
+                                 channel='online' if online else 'branch',qualifier='not stated',
+                                 quote=cell,locator=title+' / '+match[0]))
+    if len(rows)!=25:raise ValueError('ICBC promotion matrix incomplete')
+    return {'rows':rows,'unreadable':[]}
 
 def bind_primary_terms(offers,terms,pages,lane):
     """Narrow literal predicates; apply a campaign's own terms, never its bonus's.
@@ -329,7 +376,7 @@ def extract(lane,pages,evidence_dir,config,as_of):
         if kind=='rates' and bank=='Maybank' and u['product_ids']==['maybank-sgd-bundle']:
             prompt+='\nRead ONLY section i, Deposits Bundle Promotion. One row per actual tenor. rate_text and quote copy Promotional Rate; effective_rate_text separately copies Effective Rate. Never create additional quote rows for Effective Rate. Individual customers => personal. At branches and online => branch_or_online. Preserve the additional current/savings deposit requirement. Ignore standalone TD, illustrative examples and renewal board rates.'
         if kind=='rates' and bank=='Maybank' and u['product_ids']==['maybank-sgd-standalone']:
-            prompt+='\nRead ONLY section ii, Standalone Time Deposit and Term Deposit-i. Copy each tenure and its Promotional Rate. Include the printed minimum placement. For both Individual and Non-Individual customers => all. At branches and online => branch_or_online. This is standalone deposit: do not import bundle effective rates or CASA earmark requirements from section i.'
+            prompt+='\nRead ONLY section ii, Standalone Time Deposit and Term Deposit-i. Copy each tenure and its Promotional Rate. Include the printed minimum placement. Individual customers only => personal; use all only if the source explicitly includes both Individual and Non-Individual customers. At branches and online => branch_or_online. This is standalone deposit: do not import bundle effective rates or CASA earmark requirements from section i.'
         if kind=='rates' and bank=='CITI' and 'investment-bundle' in u['product_ids'][0]:
             prompt+='\nThis is an investment-bundle TD rate table. Return one rate per Fresh Funds / Existing Funds column. Set fresh_funds=yes for the Fresh Funds column and no for Existing Funds. Copy the investment multiplier in qualifier. Deposit bounds are not printed: use null. Citigold segment is preferred; Citigold Private Client is private. Never treat the multiplier as an amount or tenor.'
         # Literal transcription is date-independent; expiry is evaluated against
@@ -371,7 +418,17 @@ def extract(lane,pages,evidence_dir,config,as_of):
         is_rates=u['kind']=='rates' or (u['page'].get('terms_role')!='bonus' and pid in config.get('pdf_rate_products',[]) and
                   u.get('pdf_page') in config.get('pdf_rate_pages',{}).get(pid,[1]))
         if is_rates:
-            body=ask(u,'rates'); warnings += [u['label']+': '+x for x in body['unreadable']]
+            if bank=='ICBC' and u['page'].get('url','').endswith('.html'):
+                heading=compact(u['text'].replace('\xa0',' '))
+                if 'Counter Promotion Rates' in heading:
+                    body={'rows':[r for r in icbc_rate_rows(u['page']['text'])['rows'] if r['channel']=='branch'],'unreadable':[]}
+                elif 'E-Banking Promotion Rates' in heading:
+                    body={'rows':[r for r in icbc_rate_rows(u['page']['text'])['rows'] if r['channel']=='online'],'unreadable':[]}
+                else:
+                    raise ValueError('ICBC rate unit has no recognized table heading')
+            else:
+                body=ask(u,'rates')
+            warnings += [u['label']+': '+x for x in body['unreadable']]
             for row in body['rows']:
                 value,unit=parse_tenor(re.sub(r'(?<=\d)-(?=[MmDd])',' ',row['tenor_text']))
                 if not re.search(r'p\.?\s*a\.?|per\s+annum|annual|\ba year\b|年利率',row['annual_label'],re.I) and not (bank=='ICBC' and re.search(r'Promotion\s+Rates',row['annual_label'],re.I)):
@@ -386,6 +443,10 @@ def extract(lane,pages,evidence_dir,config,as_of):
                 evidence=[dict(page_id=u['page']['id'],quote=row['quote'],locator=(u['label'])+' '+row['locator'])]
                 minimum,min_inc=bound(row['minimum_text'],row['min_inclusive'])
                 maximum,max_inc=bound(row['maximum_text'],row['max_inclusive'],upper=True)
+                if row['maximum_text'] and re.search(r'\s+and above\s*$',row['maximum_text'],re.I):
+                    floor=re.sub(r'\s+and above\s*$','',row['maximum_text'],flags=re.I)
+                    if parse_money(floor)!=minimum:
+                        raise ValueError('Open-ended maximum label conflicts with minimum')
                 record=normalize(dict(bank=bank,product_id=pid,product_name=catalog[pid]['name'],currency='SGD',rate_type='promo',
                      tenor_value=value,tenor_unit=unit,audience=row['audience'],channel=row['channel'],
                      amount_min=minimum,amount_max=maximum,min_inclusive=min_inc,max_inclusive=max_inc,
@@ -409,6 +470,10 @@ def extract(lane,pages,evidence_dir,config,as_of):
     bind_primary_terms(offers,terms,pages,lane)
     from .sgd_source_alignment import align_tables
     table_alignment=align_tables(offers,terms,pages,lane)
+    if bank=='UOB' and any(c.get('bank')=='UOB' and c.get('field')=='table_grid' for c in table_alignment):
+        restored={r['tenor_value'] for r in offers if r['product_id']=='uob-sgd-promo' and
+                  r['evidence'] and 'own promotion terms' in r['evidence'][0]['locator']}
+        warnings=[w for w in warnings if not any(w.endswith(': '+str(t)+'-month') for t in restored)]
     if bank=='Maybank':
         from .schema import financial_terms
         if any(None in financial_terms(r) for r in offers if r['product_id']=='maybank-sgd-bundle'):raise ValueError('Maybank effective rate or additional deposit requirement missing in own-lane evidence')

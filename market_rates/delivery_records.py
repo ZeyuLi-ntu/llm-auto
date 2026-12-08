@@ -61,12 +61,15 @@ def package_records(workflow, *, state=None):
 
     for path in sorted(work.glob('*.log')):
         add(path, path.name, '主流程')
-    for name in ('preflight.json', 'premier-sync.json', 'sgd-comparison.json', 'sgd-result.json', '识别修复汇总.txt'):
+    for name in ('preflight.json', 'premier-sync.json', 'sgd-comparison.json', 'sgd-result.json', '识别修复汇总.txt', 'business-completeness.json', 'rates-ledger.json', '业务完整性检查.html', 'task-recovery-summary.json'):
         if (work / name).is_file():
             add(work / name, name, '主流程')
     for pattern in ('automatic-repair.json', '自动修复结果.txt'):
         for path in sorted(work.rglob(pattern)):
             add(path, str(path.relative_to(work)), '识别修复')
+    for pattern in ('network-recovery.jsonl', 'recovery.json', 'transition.json'):
+        for path in sorted(work.rglob(pattern)):
+            add(path, str(path.relative_to(work)), '网络与来源自动恢复')
     for key, label in (('sgd', '新元促销'), ('board', '全部挂牌'), ('fx', '外币促销')):
         phase = state.get('results', {}).get(key, {})
         source = phase.get('source_run') or (state.get('results', {}).get('fx_source') if key == 'fx' else None)

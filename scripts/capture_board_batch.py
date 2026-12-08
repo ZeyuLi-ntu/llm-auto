@@ -1,4 +1,5 @@
 """Single fetch per multi-currency source; archive literal HTML, grids and crops."""
+from market_rates.network_retry import goto as network_goto
 from market_rates.runtime import bank_links
 from market_rates.browser_wait import PAGE_LOAD_TIMEOUT_MS, CONTENT_TIMEOUT_MS, SCREENSHOT_TIMEOUT_MS, PAGE_SETTLE_MS, SCROLL_SETTLE_MS
 from pathlib import Path
@@ -27,7 +28,7 @@ def capture(out):
             host=urlsplit(u).hostname
             if host not in ['www.hlbank.com.sg','www.bankofchina.com']:raise ValueError('Unexpected bank host')
             p=ctx.new_page();p.route('**/*',lambda r:r.abort() if r.request.is_navigation_request() and urlsplit(r.request.url).hostname!=host else r.continue_())
-            response=p.goto(u,wait_until='domcontentloaded',timeout=PAGE_LOAD_TIMEOUT_MS);p.wait_for_timeout(PAGE_SETTLE_MS)
+            response=network_goto(p,u,wait_until='domcontentloaded',timeout=PAGE_LOAD_TIMEOUT_MS);p.wait_for_timeout(PAGE_SETTLE_MS)
             if not response or response.status!=200:raise ValueError('Source unavailable')
             (ev/(label+'.html')).write_text(p.content(),encoding='utf8');return p
         def record(p,bank,cur,label,text,images,grid=None):

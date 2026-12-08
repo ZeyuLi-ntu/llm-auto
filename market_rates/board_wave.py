@@ -58,7 +58,9 @@ def normalize_section(section,lane):
         if minimum is not None:lo=str(max(Decimal(lo or '0'),Decimal(str(minimum))))
         if upper is not None:hi=str(upper);ui=False
         if exact_amount:hi=lo;li=True;ui=True
-        for n,u in tenor_values(label,plain):
+        tenors=tenor_values(label,plain)
+        if not tenors:raise ValueError('未识别期限，不能遗漏该报价：'+s['id']+' / '+str(label))
+        for n,u in tenors:
             note=conditions or '挂牌；'+band
             if bank=='Maybank' and cur=='SGD':
                 if n==1:lo=str(max(Decimal(lo or '0'),Decimal(10000)))
@@ -126,26 +128,31 @@ def normalize_section(section,lane):
     elif bank=='Maybank' and s['currency']=='FX':
         start=next(i for i,r in enumerate(grid) if r[:2]==['Currency','Minimum']);terms=grid[start][2:]
         for row in grid[start+1:]:
+            if len(row)!=len(terms)+2:raise ValueError('Maybank FX columns changed; no rate may be silently dropped')
             if row[0] not in FX:raise ValueError('Unknown Maybank currency')
             cur=FX[row[0]]
             for label,value in zip(terms,row[2:]):add(cur,label,row[1],value,plain=True,channel='online' if 'isavvy' in pid else 'unknown',conditions='挂牌；'+grid[0][0]+'；Minimum '+row[1])
     elif bank=='SCB' and s['currency']=='FX':
         cur=SCB_FX[s['table']]
         for row in grid[1:]:
+            if len(row)!=len(grid[0]):raise ValueError('SCB FX columns changed; no rate may be silently dropped')
             for label,value in zip(grid[0][1:],row[1:]):add(cur,label,row[0],value,product='scb-'+cur.lower()+'-board')
     elif bank=='CIMB':
         cur=CIMB_FX[s['table']]
         for row in grid[1:]:
+                if len(row)!=len(grid[0]):raise ValueError('CIMB columns changed; no rate may be silently dropped')
                 for label,value in zip(grid[0][1:],row[1:]):add(cur,row[0],label,value,plain=True,product='cimb-'+cur.lower()+'-board',exact_amount=s.get('amount_mode')=='quoted_point',conditions='挂牌；官网金额列 '+label+('；按原金额报价点展示，不外推区间' if s.get('amount_mode')=='quoted_point' else '，列边界含义待核'))
     elif bank in ['HSBC','SCB','RHB','ICBC','CITI']:
         start=next(i for i,r in enumerate(grid) if len(r)>2)
         for row in grid[start+1:]:
+            if len(row)!=len(grid[start]):raise ValueError(bank+' columns changed; no rate may be silently dropped')
             for label,value in zip(grid[start][1:],row[1:]):add('SGD',label,row[0],value,audience='premier' if 'premier' in pid else 'personal',conditions=('按账户总定存余额分档；' if bank=='DBS' else '')+'挂牌；'+row[0])
     else:
         start=1 if bank=='SingFinance' else next(i for i,r in enumerate(grid) if len(r)>2)
         headers=['Tenure']+grid[start] if bank=='SingFinance' else grid[start]
         for row in grid[start+1:]:
             if len(row)<2:continue # Maybank footnotes are separately verified.
+            if len(row)!=len(headers):raise ValueError(bank+' columns changed; no rate may be silently dropped')
             for label,value in zip(headers[1:],row[1:]):
                 if bank=='HLF':label=re.sub(r'^(Board|Special)\s*Rates','',label).strip()
                 add('SGD',row[0],label,value,plain=bank in ['Maybank','OCBC','HLF','Singapura Finance'],conditions=('按账户总定存余额分档；' if bank=='DBS' else '')+'挂牌；'+label)

@@ -65,11 +65,14 @@ def main():
         print(json.dumps({"pages": len(pages), "text_chars": sum(len(p["text"]) for p in pages),
                           "images": sum(len(p["images"]) for p in pages), "errors": errors}, ensure_ascii=False), flush=True)
     else:
-        run = load(folder / "run.json")
-        config = load(folder / "config.snapshot.json")
+        from market_rates.capture_recovery import recover_pilot_capture
+        run, config = recover_pilot_capture(folder)
         check_evidence(run, folder / "evidence")
+    if load(folder / 'evidence/capture.json')['errors']:
+        raise ValueError('采集仍有错误；恢复网络后双击“继续上次全量任务.cmd”。')
     if args.capture_only:
         return
+    failures=[]
     for lane in ("llm",):
         rawfile = folder / f"model-{lane}.json"
         if rawfile.exists():
@@ -92,6 +95,7 @@ def main():
                               "unreadable": result["unreadable"], "elapsed_seconds": metadata["elapsed_seconds"],
                               "contract": metadata.get("extraction_contract"), "review_required": metadata.get("review_required", [])}, ensure_ascii=False), flush=True)
         except Exception as exc:
+            failures.append(str(exc))
             error = f"{lane}: {type(exc).__name__}: {exc}"
             run["errors"].append(error)
             run[lane] = {"offers": [], "inventory": [], "coverage_complete": False, "unreadable": [error]}
@@ -107,6 +111,7 @@ def main():
                           "review": str(folder / "review.html")}, ensure_ascii=False), flush=True)
     finally:
         store.close()
+    if failures:raise RuntimeError('本地模型提取未完成：'+'；'.join(failures))
 
 
 if __name__ == "__main__":

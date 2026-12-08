@@ -17,6 +17,10 @@ def canonical_transcription(value,task):
             v=v.replace('\\n','\n').replace('\\t','\t')
             v=re.sub(r'(?m)^\s*\d{1,2}\.\s*(?=[A-Za-z“\"])','',v)
         text=compact(v)
+        # HLB's visible heading repeats the identical annual unit; the rate
+        # table and all numeric cells still require exact transcription.
+        if task.get('bank')=='HLB' and text=='rates%(p.a.)%(p.a.)':
+            text='rates%(p.a.)'
         text=text.replace('’',"'").replace('‘',"'").replace('“','"').replace('”','"')
         # Dash typography in numeric amount ranges is not a rate difference.
         text=re.sub(r'(?<=\d)[–—](?=(?:[a-z]{0,3}\$?)?\d)','-',text)
@@ -35,6 +39,14 @@ def canonical_transcription(value,task):
         return text
     if task['kind']!='grid':return cell(value)
     rows=[[cell(v) for v in row if cell(v)] for row in value]
+    expected=task.get('expected',[])
+    for index,row in enumerate(rows):
+        # Small models sometimes split a single bank/currency caption into
+        # word cells. Rejoin only when the entire caption is letter-for-letter
+        # equal to the one captured source cell after whitespace folding.
+        if (index<len(expected) and len(expected[index])==1
+                and len(row)>1 and cell(' '.join(row))==cell(expected[index][0])):
+            rows[index]=[cell(task['expected'][index][0])]
     for index in task.get('merged_caption_rows',[]):
         if index<len(rows) and rows[index] and len(set(rows[index]))==1:
             rows[index]=rows[index][:1]

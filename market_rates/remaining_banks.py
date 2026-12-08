@@ -13,7 +13,11 @@ def configuration(bank,links=str(bank_links())):
     pid=BANKS[bank]
     def product(p,name):cfg['products'].append(dict(id=p,bank=bank,name=name,personal_status='unknown',expected=True))
     product(pid,bank+' SGD Fixed Deposit Promotion')
-    def unit(selector,p=pid,kind='rates'):return dict(selector=selector,product_ids=[p],kind=kind)
+    def unit(selector=None,p=pid,kind='rates',semantic=None):
+        value=dict(product_ids=[p],kind=kind)
+        if selector:value['selector']=selector
+        if semantic:value['semantic']=semantic
+        return value
     def source(key,url,units=None,p=pid,**extra):
         from urllib.parse import urlsplit
         s=dict(id=bank+'-'+key,bank=bank,enabled=True,urls=[url],domains=[urlsplit(url).hostname],max_depth=0,max_pages=1,product_ids=[p],settle_ms=2000,**extra)
@@ -21,12 +25,13 @@ def configuration(bank,links=str(bank_links())):
         cfg['sources'].append(s)
     if bank=='BEA':
         source('rates',rate_url(bank,'SGD','promo',links),
-            [unit('.swiper-slide:has(.banner-title:text-is("Enjoy a higher return with our Fixed Deposit promotion")) .content-block')],
-            expand_selectors=['.swiper-pagination-bullet:nth-child(4)'])
+            [unit(semantic=dict(kind='bea_banner'))])
         source('terms',named_url('BEA-sgd-terms',links))
     elif bank=='HSBC':
         source('rates',rate_url(bank,'SGD','promo',links),
-            [unit('#pp_tools_basicTable_'+str(i)) for i in range(1,5)]+[unit('#pp_tools_richtext_2',kind='terms')])
+            [unit(semantic=dict(kind='hsbc_table',audience=audience)) for audience in
+             ['premier_elite','premier_wealth','premier_standard','personal']]
+            +[unit(kind='terms',semantic=dict(kind='hsbc_terms'))])
         source('terms',named_url('HSBC-sgd-terms',links))
     elif bank=='SingFinance':
         source('rates',rate_url(bank,'SGD','promo',links),
@@ -42,12 +47,13 @@ def configuration(bank,links=str(bank_links())):
             [unit('#interest-rates',online),unit('#eligibility',online,'terms')],p=online)
     elif bank=='CITI':
         source('rates',rate_url(bank,'SGD','promo',links),
-            [dict(**unit('#text-0fb0879bbf table'),end_before='tr:has-text("USD")'),
-             unit('.responsivegrid:has(> .title #title-8953c93628)',kind='terms')])
-        for suffix,label,selector,tab in [('gold','Citigold','#text-eba8c0b51b .sgd','#tabs-c11cdc6863-item-896329dde6-tab'),('private','Citigold Private Client','#text-18b6b5dd09 .sgd','#tabs-c11cdc6863-item-f116fdc272-tab')]:
+            [dict(**unit(semantic=dict(kind='citi_new_funds',section='rates')),end_before='tr:has-text("USD")'),
+             unit(kind='terms',semantic=dict(kind='citi_new_funds',section='terms'))])
+        for suffix,label in [('gold','Citigold'),('private','Citigold Private Client')]:
             bundle='citi-'+suffix+'-investment-bundle';product(bundle,label+' SGD Time Deposit Investment Bundle Promotion')
             source(suffix+'-bundle',rate_url(bank,'SGD','promo',links),
-                [unit(selector,bundle),unit(selector.split(' .sgd')[0],bundle,'terms')],p=bundle,expand_selectors=[tab])
+                [unit(p=bundle,semantic=dict(kind='citi_bundle',segment=suffix,section='rates')),
+                 unit(p=bundle,kind='terms',semantic=dict(kind='citi_bundle',segment=suffix,section='terms'))],p=bundle)
     elif bank=='Maybank':
         from .link_registry import bank_link
         cfg['browser_channel']='chrome'
@@ -55,8 +61,9 @@ def configuration(bank,links=str(bank_links())):
         cfg['link_registry']=bank_link(links,'maybank','SGD','促销',['www.maybank2u.com.sg'])
         cfg['official_section_url']=cfg['link_registry']['url']
         cfg['scope_note']='User 2026-10-01 selected section ii Standalone Time Deposit; exclude Deposits Bundle Promotion.'
-        section=dict(start=r'^ii\.\s*Standalone[^\n]*$',end=r'^How to place deposit$',
-            context=r'^Singapore Dollar Time Deposit\s*/\s*Term Deposit-i\s*/\s*iSAVvy Time Deposit Promotion$',
-            table_headers=['Tenure','Promotional Rates'],include_context_in_image=False)
+        section=dict(start=r'Standalone Time Deposit and Term Deposit-i',end=r'How to place deposit',
+            context=r'Singapore Dollar Time Deposit\s*/\s*Term Deposit-i\s*/\s*iSAVvy Time Deposit Promotion',
+            table_headers=['Tenure','Promotional Rates'],include_context_in_image=False,
+            fallback_table_start=True)
         source('standalone',cfg['official_section_url'],[dict(**unit('body'),section_between=section)])
     return cfg

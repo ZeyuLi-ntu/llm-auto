@@ -13,8 +13,25 @@ from market_rates.multi_bank_validation import plan_multi
 from market_rates.table_validation import sha
 from market_rates.weekly_history import baseline
 from market_rates.workbook_policy import bank_in_scope
+from market_rates.task_recovery import Journal,stage as recovered_stage,execute
 
 ROOT=Path(__file__).resolve().parents[1]
+
+def validated_pilot_stage(journal,manifest,state,key,folder,operation,*,recover_model=None):
+    from market_rates.consolidate import qualify
+    if key in manifest['completed']:
+        from market_rates.pipeline import check_evidence
+        run=load(Path(folder)/'run.json');check_evidence(run,Path(folder)/'evidence')
+        lane=run.get('llm',{})
+        if lane.get('coverage_complete') is not True or lane.get('unreadable'):
+            # Migrate old scripts that returned exit code 0 after extraction failed.
+            manifest['completed'].remove(key);save(state,manifest)
+            journal.record(key,'invalidated','已完成标记与实际模型结果不符；保留原始资料，重新完成本步骤')
+        else:qualify(folder,allow_agreement=True)
+    def checked_operation():
+        operation()
+        qualify(folder,allow_agreement=True)
+    return recovered_stage(journal,manifest,state,key,checked_operation,recover_model=recover_model)
 
 def main():
     p=argparse.ArgumentParser()
@@ -44,6 +61,7 @@ def main():
     a.template_current=manifest.get('template_current',False)
     if a.source_run and a.mode!='rebuild':raise ValueError('冻结源仅用于重建，不用于重新采集')
     state=work/'workflow.json';save(state,manifest)
+    journal=Journal(work)
     def command(args,name,allowed=(0,)):
         print(name,flush=True)
         if name=='模型检查':
@@ -54,15 +72,9 @@ def main():
             print((work/(name+'.log')).read_text(encoding='utf8',errors='replace'),flush=True)
             if code not in allowed:raise RuntimeError(name+'失败，详情见 '+str(work/(name+'.log')))
             return
-        with (work/(name+'.log')).open('a',encoding='utf8') as log:
-            process=subprocess.Popen([str(x) for x in args],cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding='utf8',errors='replace')
-            for line in process.stdout:print(line.rstrip(),flush=True);log.write(line);log.flush()
-            code=process.wait()
-        if code not in allowed:raise RuntimeError(name+'失败，详情见 '+str(work/(name+'.log')))
+        execute(args,cwd=ROOT,env=env,log_path=work/(name+'.log'),allowed=allowed)
     def stage(key,fn):
-        if key in manifest['completed']:return
-        manifest.update(status='running',stage=key);manifest.pop('error',None);save(state,manifest);fn()
-        manifest['completed'].append(key);save(state,manifest)
+        return recovered_stage(journal,manifest,state,key,fn,recover_model=lambda:command(['powershell','-NoProfile','-File','scripts/start_local_model.ps1'],'模型检查'))
     try:
         if a.mode=='live':
             # A resumed job must check the service again even if a prior starter
@@ -72,15 +84,18 @@ def main():
             for key,module in [('SCB','scripts.run_scb_pilot'),('RHB-CIMB-HLF','scripts.run_three_bank_pilot'),('OCBC-HLB-SBI','scripts.run_next_bank_pilot'),('UOB-ICBC-BOC','scripts.run_expansion_bank_pilot')]:
                 folder=work/key;source_folders.append(str(folder))
                 def collect(folder=folder,module=module,key=key):
+                    if folder.exists() and not (folder/'run.json').exists():
+                        from market_rates.capture_recovery import archive_child
+                        archive_child(folder,work)
                     args=[sys.executable,'-X','utf8','-m',module,'--out',folder]
                     if (folder/'run.json').exists():args+=['--resume']
                     command(args,key+'采集与验证')
-                stage(key,collect)
+                validated_pilot_stage(journal,manifest,state,key,folder,collect,recover_model=lambda:command(['powershell','-NoProfile','-File','scripts/start_local_model.ps1'],'模型检查'))
             from market_rates.remaining_banks import BANKS
             for bank in BANKS:
                 folder=work/('remaining-'+bank.replace(' ','-'));source_folders.append(str(folder))
                 def collect_remaining(folder=folder,bank=bank):
-                    if folder.exists() and (not (folder/'run.json').exists() or any(not e.startswith('TERMS_REVIEW:') for e in load(folder/'run.json').get('errors',[]))):
+                    if folder.exists() and not (folder/'run.json').exists():
                         folder.resolve().relative_to(work.resolve())
                         archived=work/(folder.name+'-failed-'+datetime.now().strftime('%H%M%S%f'))
                         archived.resolve().relative_to(work.resolve())
@@ -88,7 +103,7 @@ def main():
                     args=[sys.executable,'-X','utf8','-m','scripts.run_remaining_bank_pilot','--bank',bank,'--out',folder]
                     if (folder/'run.json').exists():args+=['--resume']
                     command(args,bank+'采集与验证')
-                stage(bank,collect_remaining)
+                validated_pilot_stage(journal,manifest,state,bank,folder,collect_remaining,recover_model=lambda:command(['powershell','-NoProfile','-File','scripts/start_local_model.ps1'],'模型检查'))
             public=work/'public-status'
             stage('公开来源状态',lambda:command([sys.executable,'-X','utf8','-m','scripts.collect_public_status','--out',public],'公开来源状态'))
             from market_rates.coverage_status import public_inventory

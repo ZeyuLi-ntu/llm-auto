@@ -50,6 +50,16 @@ class QualifiedSubsetTests(unittest.TestCase):
                 qualify(source, root / 'qualified')
             self.assertFalse((root / 'qualified').exists())
 
+    def test_interrupted_copy_can_resume_without_accepting_partial_receipt(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);source,run,proof=self.fixture(root)
+            partial=root/'qualified';partial.mkdir();(partial/'half-copied.txt').write_text('partial')
+            qualify(source,partial)
+            self.assertEqual([s['id'] for s in load(partial/'run.json')['sections']],['ok'])
+            self.assertFalse((partial/'half-copied.txt').exists())
+            self.assertEqual(len(list(root.rglob('half-copied.txt'))),1)
+            self.assertEqual(load(source/'run.json'),run)
+
     def test_proof_from_another_capture_never_publishes(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

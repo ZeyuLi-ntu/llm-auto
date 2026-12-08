@@ -67,7 +67,13 @@ def request_json(config, endpoint, payload=None, timeout=10):
 
 
 def check_model(config,model):
-    info=request_json(config,'/api/show',{'model':model},timeout=10)
+    try:
+        info=request_json(config,'/api/show',{'model':model},timeout=10)
+    except RuntimeError as exc:
+        if 'HTTP 404' in str(exc):
+            address=settings(config)['base_url']
+            raise ValueError(f'本机服务 {address} 找不到模型 {model}；请在同一个 Ollama 服务中安装该模型，并检查模型存放目录。') from exc
+        raise
     if info.get('remote_host') or info.get('remote_model'):raise ValueError('模型指向云端；拒绝发送证据')
     capabilities=info.get('capabilities',[])
     if 'completion' not in capabilities:raise ValueError(f'{model}不支持文本生成，或服务无法确认其能力')

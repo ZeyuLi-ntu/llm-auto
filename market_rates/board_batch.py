@@ -132,13 +132,34 @@ def read_parts(packet,pages,root,lane,model,config,repair_attempt=0):
         stats.append(dict(part=part,cache_hit=hit,input_tokens=0 if hit else raw.get('prompt_eval_count'),output_tokens=0 if hit else raw.get('eval_count')))
     result['rows']=[[r['tenor'],r['rate']] if 'tenor' in r else [r['label']]+r['values'] for r in result['rows']]
     headers=result.pop('headers')
-    if [compact(h) for h in headers[:-1]]!=(['tenor'] if bank=='HLB' else ['货币','存款金额']):raise ValueError('Unexpected top-row column headings')
-    result['annual_header']=headers[-1]
+    if bank=='HLB':
+        # The page exposes one rate-heading cell. The model can split its
+        # repeated "% (p.a.)" text or invent currency-labelled subheaders;
+        # bind the unit to the captured cell after checking its identity.
+        source_header=page['grid'][0]
+        if len(source_header)!=2 or compact(headers[0])!='tenor' or not headers[1:]:
+            raise ValueError('Unexpected HLB top-row column headings')
+        if not all(re.search(r'p\.?\s*a\.?',h,re.I) for h in headers[1:]):
+            raise ValueError('HLB model omitted annual unit from heading')
+        result['annual_header']=source_header[1]
+    else:
+        if [compact(h) for h in headers[:-1]]!=['货币','存款金额']:
+            raise ValueError('Unexpected top-row column headings')
+        result['annual_header']=headers[-1]
     # Currency identity is fixed by the captured, selected source table. Minimum
     # selection is deterministic after transcribing the entire source table.
     result['currency_label']='RMB' if cur=='CNY' else cur
     expected=pages[packet['pages'][1]]['grid'][1:]
     actual=[[r['currency'],r['minimum']] for r in result.pop('minimum_rows')]
+    if bank=='BOC' and len(actual)==len(expected)+1:
+        repaired=[]
+        for row in actual:
+            if (repaired and row[1]=='' and len(repaired)<=len(expected)
+                    and compact(repaired[-1][1]+row[0])==compact(expected[len(repaired)-1][1])):
+                repaired[-1][1]+='\n'+row[0]
+            else:
+                repaired.append(row)
+        actual=repaired
     if [[compact(x) for x in r] for r in actual]!=[[compact(x) for x in r] for r in expected]:raise ValueError('Full minimum table transcription mismatch')
     matches=[r[1] for r in actual if compact(r[0])==result['currency_label'].lower() or '('+result['currency_label'].lower()+')' in compact(r[0])]
     result['minimum_text']=matches[0] if matches else None

@@ -4,9 +4,10 @@ from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
-from scripts.run_all import project_lock,preflight,resume_strategy,start_model
+from scripts.run_all import open_run_result,project_lock,preflight,resume_strategy,start_model,select_model_url
 from scripts.run_board_workflow import board_inputs
 from market_rates.common import save
+from market_rates.input_workbooks import resolve_inputs
 
 class UnifiedLocalTests(unittest.TestCase):
     def test_first_board_run_uses_explicit_inputs_without_previous_pointer(self):
@@ -40,6 +41,38 @@ class UnifiedLocalTests(unittest.TestCase):
         from types import SimpleNamespace
         with TemporaryDirectory() as temp,patch('scripts.run_all.subprocess.run',return_value=SimpleNamespace(returncode=1)):
             with self.assertRaisesRegex(RuntimeError,'模型启动失败'):start_model(temp)
+
+    def test_occupied_old_model_port_uses_free_loopback_port(self):
+        with TemporaryDirectory() as temp,patch('scripts.run_all.ROOT',Path(temp)),patch.dict('os.environ',{'RATE_OLLAMA_URL':'http://127.0.0.1:11436'}):
+            save(Path(temp)/'config/project.local.json',{})
+            save(Path(temp)/'config/ollama.runtime.local.json',{'version':'0.34.4'})
+            with patch('scripts.run_all._model_version',return_value='0.18.2'),patch('scripts.run_all._port_available',side_effect=lambda port: port==11437):
+                self.assertEqual(select_model_url(),'http://127.0.0.1:11437')
+
+    def test_matching_model_service_keeps_configured_port(self):
+        with patch.dict('os.environ',{'RATE_OLLAMA_URL':'http://127.0.0.1:11436'}),patch('scripts.run_all._model_version',return_value='0.34.4'),patch('scripts.run_all._port_available') as available:
+            self.assertEqual(select_model_url(),'http://127.0.0.1:11436')
+            available.assert_not_called()
+
+    def test_automatic_inputs_require_full_delivery_pointer(self):
+        with TemporaryDirectory() as temp:
+            root=Path(temp)
+            save(root/'outputs/latest-fx-promo.json',{'output':'unfinished'})
+            choices=resolve_inputs({'mode':'latest'},root)
+            self.assertEqual(choices['report'],str(root/'inputs/baseline-report.xlsx'))
+            save(root/'outputs/latest-all.json',{'output':'complete'})
+            with patch('market_rates.delivery.verify_delivery',return_value={'files':{'raw_report':'report','raw_rainbow':'rainbow'}}) as verify:
+                self.assertEqual(resolve_inputs({'mode':'latest'},root),dict(mode='selected',report='report',rainbow='rainbow'))
+                verify.assert_called_once_with('complete')
+
+    @unittest.skipUnless(sys.platform=='win32','Windows local runner')
+    def test_completed_with_issues_opens_business_audit(self):
+        with TemporaryDirectory() as temp,patch('scripts.run_all.os.startfile') as opener:
+            audit=Path(temp)/'业务完整性检查.html'
+            audit.touch()
+            state=dict(output=temp,report='report.xlsx',business_status='completed_with_issues')
+            open_run_result(state,no_open=False)
+            opener.assert_called_once_with(audit)
 
     def state(self):
         return dict(mode='live',status='failed',started_at='2026-10-08T09:00:00',results={})

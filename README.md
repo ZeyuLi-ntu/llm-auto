@@ -8,23 +8,40 @@
 
 GitHub 发布包的选择、校验及下载步骤见 [GitHub 下载与复现](docs/GitHub下载与复现.md)。
 
-完整流程需要 Windows 10/11、Python 3.11+（本次测试使用 3.12）、桌面 Microsoft Excel、Ollama 和可访问银行官网的网络。只装 WPS、网页版 Excel 或 Linux/macOS 不能运行 Excel 插表阶段。Python、浏览器和模型需要在新电脑重新安装；无需安装 Codex、Node.js 或专有表格工具。
+完整流程需要 Windows 10/11、Python 3.11+（本次测试使用 3.12）、桌面 Microsoft Excel、Google Chrome、Ollama 和可访问银行官网的网络。Chrome 用于 OCBC 外币挂牌，其他采集也会使用首次安装配置的 Playwright Chromium。电脑需要能在当前用户下启动桌面 Excel。框架独立运行，无需 Codex、Node.js 或 OpenAI API。
 
 1. 下载仓库并解压到本地可写目录，例如 `D:\llm-auto`，不要放在压缩包内运行。
-2. 安装 Python 并加入 PATH，安装桌面 Excel（完成首次启动）、Ollama。
-3. 双击 `首次安装.cmd`。它建立本项目的 `.venv`，按 `requirements.lock` 安装公开 Python 依赖和 Chromium，并创建本地配置。
-4. 在 Ollama 中安装 `qwen3.5:4b`。已安装的同名权重可以复用；项目只调用其文字能力。模型权重不包含在仓库中。若使用其他模型，在 `config/project.local.json` 的 `models.text_model` 修改并重新验证。
-5. 双击 `检查本机运行环境.cmd`，全部通过后运行 `一键运行.cmd`。
+2. 安装 Python（启用 Python Launcher 或加入 PATH）、桌面 Excel（完成首次启动和激活）、Google Chrome 和 Ollama。
+3. 双击 `首次安装.cmd`。它会找可用的 Python 3.11+，建立本项目的 `.venv`，按 `requirements.lock` 安装依赖和 Chromium，并创建本机配置。
+4. 按下方教程安装 Ollama 和 `qwen3.5:4b`。已安装的同名权重可以复用。模型权重由 Ollama 在目标电脑下载。
+5. 双击 `检查本机运行环境.cmd`。检查通过后运行 `一键运行.cmd`。环境检查会启动两种浏览器及桌面 Excel，并让本机模型返回一条结构化回答，记录在 `data/standalone-check.json`。
+6. 用目标电脑的日常账号做一次完整实时采集，确认四份 Excel 可打开、资料日期正确，并阅读同目录的业务完整性报告。此步骤验证目标网络和当前官网，离线自测只验证 Excel 生成与适配。
 
 也可以在项目目录打开 PowerShell：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1
 ollama pull qwen3.5:4b
-.\.venv\Scripts\python.exe -m scripts.check_environment
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run_all.ps1 -Check
 ```
 
 Ollama 采用本机回环地址，默认 `http://127.0.0.1:11434`，禁止云端回退。模型目录位于其他磁盘时，仅在 `config/ollama.runtime.local.json` 设置本机路径；该文件不会上传。硬件性能影响速度，未承诺所有电脑使用相同耗时。
+
+### Windows 安装 Ollama 和模型
+
+1. 从 [Ollama 官方 Windows 下载页](https://ollama.com/download/windows) 下载并运行 `OllamaSetup.exe`，然后从开始菜单打开 Ollama。若需要复现实测版本，使用 [Ollama 0.34.4 官方发布页](https://github.com/ollama/ollama/releases/tag/v0.34.4)。
+2. 打开一个新的 PowerShell 窗口，依次执行：
+
+   ```powershell
+   ollama --version
+   ollama pull qwen3.5:4b
+   ollama list
+   ```
+
+3. 在列表中确认有 `qwen3.5:4b`，再双击项目的 `检查本机运行环境.cmd`。检查会用模型转录一张测试利率表，通过后再运行 `一键运行.cmd`。
+4. 若找不到 `ollama`，重新打开 PowerShell 并确认 Ollama 已安装。若提示找不到模型，确认 `ollama pull` 和框架连接的是同一个本机服务。若旧版服务占用端口，可退出旧版 Ollama，或在 `config/ollama.runtime.local.json` 中为框架指定 `binary` 和 `version`。模型需换盘时，先按 [Ollama Windows 文档](https://docs.ollama.com/windows#changing-model-location) 设置 `OLLAMA_MODELS` 并重启 Ollama，再下载模型。
+
+默认模型为 [`qwen3.5:4b`](https://ollama.com/library/qwen3.5:4b)。框架只发送文字给本机服务。启动测试通过后，仍应在目标电脑验收一次银行实时采集。
 
 模型服务能连接，不代表显卡已启用或复杂结构化输出已通过验证。2026-10-13 实际采集中，本机原安装的 Ollama 0.18.2 使用 CPU，并在报价表请求中返回了带 Markdown 外壳的非 JSON 响应；独立 Ollama 0.34.4 配合相同 `qwen3.5:4b` 权重，已确认使用 RTX 4060 并通过该来源核对。`scripts.probe_local_model` 可保存格式探测和实际 GPU 状态；还需要以真实银行表格做完整验证。独立运行程序可在本地配置的 `binary` 中使用相对于项目根目录的路径，运行程序和模型权重均不进入源码仓库。显卡诊断见 [Ollama 官方说明](https://docs.ollama.com/troubleshooting)。
 
@@ -42,7 +59,11 @@ Ollama 采用本机回环地址，默认 `http://127.0.0.1:11434`，禁止云端
 
 随附 Excel 是 2026-10-08 历史资料及指定样板；不代表当前利率，也不自动登记为用户批准的历史。`config/assets.json` 记录资产校验值。首次运行自动使用项目内底稿，不依赖旧项目的 `runs`、`outputs` 或 `latest` 指针。
 
+环境检查会显示底稿中已有的错误值和外部工作簿链接。迁移实际业务时优先成对使用最近确认的全量工作簿。若外部引用仍需使用，请一同准备原文件，并核对引用。
+
 更换底稿请双击 `选择处理文件.cmd`；更换样板编辑 `config/format-templates.local.json`。相对路径按项目根目录解析。下次采集应选择两份“全量”文件。格式对齐调研保留“本期专属明细”供 Premier 联动，但删除其他采集辅助明细，仍不适合继续作为采集底稿。
+
+“沿用上次完整输出”只读取最近一次完成交付的两份全量 Excel。首次运行使用仓库底稿。要接续原电脑的历史，请同时带上最近一对已确认的全量 Excel，在新电脑通过“选择处理文件”指定。未完成任务的续跑依赖原路径和整套证据，在新电脑应使用选定底稿启动新任务。
 
 ## 修改利率链接与 Premier 明细
 
@@ -64,6 +85,14 @@ Ollama 采用本机回环地址，默认 `http://127.0.0.1:11434`，禁止云端
 - `整理调研表格式.cmd`：独立整理已有的完整调研表。
 
 原始来源、模型响应、核验结果及修正记录分别保留。取消 VLM 后采用文字与原文绑定、表格行列校验、金额和单位规则、重复/缺失检查及人工复核；单模型结果不能视为准确率保证。旧双路运行记录和旧模型缓存不作为纯 LLM 的通过记录。
+
+网页和 PDF 遇到连接重置、超时或临时服务错误时，每个请求最多尝试 3 次。仍失败时，统一任务管理器保存进度，等待 15、30、60、120、180 秒自动续跑失败步骤；本地模型连接失败会尝试启动本项目模型服务。达到上限或关闭程序后，可双击“继续上次全量任务”。进度存入本轮 `tasks.sqlite3`，已完成银行和外币步骤复用保存资料；永久性错误不盲目重试。
+
+BEA、CIMB 等挂牌来源在入口检查后更新时，程序按银行刷新本轮登记的来源、重新采集，再进入原有文字模型核验；不会把旧模型结果当作新资料的通过记录。每家银行每次运行最多刷新 2 次，持续变化则暂停并保留已成功银行的资料，稍后可继续。来源刷新沿用本次任务冻结的链接；要采用手动修改的新链接，请启动新采集。404、访问验证、页面结构无法识别等问题不会被当成断网无限重试。
+
+恢复记录保存在本次任务的 `network-recovery.jsonl`、挂牌分银行目录的 `recovery.json` 和来源版本记录中；成功交付的“查看运行记录”会一并收录。当日未完成任务继续原进度；隔日继续仍会保留旧任务并重新采集当天资料，避免混合日期。
+
+主要 HTML 挂牌采集按产品标题、币种及表头内容定位，容忍无关表格插入和表格顺序调整。业务完整性核验生成 `rates-ledger.json`、`business-completeness.json` 和 `业务完整性检查.html`：检查来源身份、记录冲突、资料日期、输入要求范围及未写入原因。未知期限、行列不完整或歧义结构不会被静默忽略。仍保留纯本机 Ollama、全部模板和两份 Excel 的业务适配；有缺项的结果明确显示 `completed_with_issues`。
 
 ## 独立验证
 

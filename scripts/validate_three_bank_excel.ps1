@@ -227,6 +227,14 @@ try{
             if($label.end -gt $label.start){$a.Merge()|Out-Null}
             $rs.Cells.Item([int]$label.start,$c).Value2=[string]$label.bank
         }
+        # Excel can replace the fill of a copied row while adjacent bank cells
+        # are merged. Restore this tenor's source color after all merges.
+        $tenorColor=$sourceRainbow.Cells.Item(3,$c+1).Interior.Color
+        foreach($b in $rg.blocks){
+            if($null -eq $b.group){continue}
+            $r=[int]$b.target_start
+            $rs.Range($rs.Cells.Item($r,$c),$rs.Cells.Item($r+$b.rows.Count-1,$c+2)).Interior.Color=$tenorColor
+        }
     }
     $sourceRainbow.Delete();$sourceRainbow=$null
     $rs.Range('A1').Value2=[string]($plan.as_of+' '+$plan.collection_label+'（待复核；各银行证据日见明细；其余保留底稿；改值后重新生成排序）')

@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlparse, urljoin, urldefrag
 from .common import save
 from .workbook_policy import bank_in_scope
+from .network_retry import goto, get, transient
 
 
 def allowed(url, domains):
@@ -23,7 +24,7 @@ def capture_sources(config, out):
         raise RuntimeError('安装采集依赖: pip install -e ".[live]"，再运行 python -m playwright install chromium') from exc
     out = Path(out)
     out.mkdir(parents=True, exist_ok=False)
-    pages, errors = [], []
+    pages, errors, failures = [], [], []
     sources = [s for s in config["sources"] if s.get("enabled") and bank_in_scope(s['bank'])]
     if not sources:
         raise ValueError("没有启用的官方来源，请先检查config/sources.json")
@@ -35,7 +36,7 @@ def capture_sources(config, out):
         try:
             for source in sources:
                 domains = source["domains"]
-                queue = [(url, 0) for url in source["urls"]]
+                queue = [(url, source.get('_initial_depths', {}).get(url, 0)) for url in source["urls"]]
                 seen = set()
                 count = 0
                 scale=source.get('device_scale_factor',1)
@@ -52,22 +53,24 @@ def capture_sources(config, out):
                     while queue and count < source.get("max_pages", 8):
                         url, depth = queue.pop(0)
                         url = urldefrag(url)[0]
-                        if url in seen or not allowed(url, domains):
+                        if url in seen or url in source.get('_skip_urls', []) or not allowed(url, domains):
                             continue
                         seen.add(url); count += 1
                         page_id = hashlib.sha256((source["id"] + url).encode()).hexdigest()[:20]
                         page = context.new_page()
+                        # Evidence belongs to this URL, including when HTML follows a PDF.
+                        images, region_texts = [], []
                         try:
                             # PDF attachment uses browser request, preserving the same session.
                             if urlparse(url).path.lower().endswith(".pdf"):
                                 import pymupdf
-                                response = context.request.get(url, timeout=PAGE_LOAD_TIMEOUT_MS, max_redirects=0)
+                                response = get(context.request, url, timeout=PAGE_LOAD_TIMEOUT_MS, max_redirects=0)
                                 pdf_url=url
                                 for _ in range(3):
                                     if response.status not in (301,302,303,307,308):break
                                     target=urljoin(pdf_url,response.headers.get('location',''))
                                     if not allowed(target,domains) or target==pdf_url:raise ValueError('PDF redirect left registered domain or looped')
-                                    pdf_url=target;response=context.request.get(pdf_url,timeout=PAGE_LOAD_TIMEOUT_MS,max_redirects=0)
+                                    pdf_url=target;response=get(context.request,pdf_url,timeout=PAGE_LOAD_TIMEOUT_MS,max_redirects=0)
                                 if response.status != 200:
                                     raise ValueError(f"PDF HTTP {response.status}")
                                 data = response.body()
@@ -86,13 +89,7 @@ def capture_sources(config, out):
                                     texts.append(f"[PDF page {index+1}]\n" + pdfpage.get_text())
                                 body, final, complete = "\n".join(texts), pdf_url, True
                             else:
-                                for attempt in range(3):
-                                    try:
-                                        response = page.goto(url, wait_until="domcontentloaded", timeout=PAGE_LOAD_TIMEOUT_MS)
-                                        break
-                                    except Exception:
-                                        if attempt==2:raise
-                                        page.wait_for_timeout(PAGE_SETTLE_MS)
+                                response = goto(page, url, wait_until="domcontentloaded", timeout=PAGE_LOAD_TIMEOUT_MS)
                                 if not response or response.status >= 400:
                                     raise ValueError(f"页面HTTP {response.status if response else '无响应'}")
                                 if not allowed(page.url, domains):
@@ -112,6 +109,85 @@ def capture_sources(config, out):
                                 # Load lazy content using bounded scroll; do not bypass logins/CAPTCHAs.
                                 last_height = 0
                                 for _ in range(6):
+                                    height = page.evaluate("document.documentElement.scrollHeight")
+                                    if height == last_height:
+                                        break
+                                    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+                                    page.wait_for_timeout(SCROLL_SETTLE_MS)
+                                    last_height = height
+                                page.evaluate("window.scrollTo(0,0)")
+                                def dismiss_overlays():
+                                    for selector in source.get('dismiss_selectors', []):
+                                        close = page.locator(selector)
+                                        if close.count() and close.first.is_visible():
+                                            close.first.click(timeout=CONTENT_TIMEOUT_MS)
+                                            page.wait_for_timeout(SCROLL_SETTLE_MS)
+                                dismiss_overlays()
+                                full_body = page.locator("body").inner_text()
+                                final = page.url
+                                if re.search(r"verify you are human|access denied|captcha", full_body, re.I):
+                                    raise ValueError("访问验证或拦截页，需人工处理")
+                                units = source.get('capture_units', [])
+                                selectors = source.get("capture_selectors", [])
+                                if units and selectors and selectors != [u.get('selector') for u in units]:
+                                    raise ValueError('Capture selectors must match their product units')
+                                if selectors or units:
+                                    from .promo_regions import resolve
+                                    regions = [resolve(page, unit['semantic']) if unit.get('semantic')
+                                               else page.locator(unit['selector']) for unit in units] if units else [page.locator(selector) for selector in selectors]
+                                    # Some official pages return their shell at DOM ready and
+                                    # populate the product table shortly afterwards.
+                                    for region in regions:
+                                        if region.count() <= 1:
+                                            try:region.first.wait_for(state='visible',timeout=CONTENT_TIMEOUT_MS)
+                                            except Exception:pass
+                                    if any(region.count() != 1 or not region.is_visible() for region in regions):
+                                        raise ValueError("已配置的产品区域未唯一匹配或不可见，不能任意抓取其他区域")
+                                    for index, region in enumerate(regions):
+                                        name = f"{page_id}_region{index+1}.png"
+                                        unit = units[index] if units else {}
+                                        if unit.get('section_between'):
+                                            from .page_sections import capture_between
+                                            region_texts.append(capture_between(page, unit['section_between'], out/name))
+                                        elif unit.get('end_before'):
+                                            # Capture one table prefix, retaining merged headers and its currency boundary.
+                                            boundary = region.locator(unit['end_before'])
+                                            if boundary.count() != 1:
+                                                raise ValueError('Table scope boundary missing or ambiguous')
+                                            page.evaluate('window.scrollTo(0,0)')
+                                            page.wait_for_timeout(SCROLL_SETTLE_MS)
+                                            rect, end = region.bounding_box(), boundary.bounding_box()
+                                            if not rect or not end or end['y'] <= rect['y']:
+                                                raise ValueError('Invalid visible table scope')
+                                            page.screenshot(path=str(out/name), full_page=True,
+                                                clip=dict(x=rect['x'], y=rect['y'], width=rect['width'], height=end['y']-rect['y']),
+                                                animations='disabled', timeout=SCREENSHOT_TIMEOUT_MS)
+                                            region_texts.append(region.evaluate('''(table,label)=>{
+                                              let grid=[],y=0;for(const row of table.querySelectorAll('tr')){
+                                                if([...row.cells].some(c=>c.innerText.trim()===label))break;
+                                                grid[y]??=[];let x=0;
+                                                for(const cell of row.cells){while(grid[y][x]!==undefined)x++;
+                                                  for(let dy=0;dy<cell.rowSpan;dy++){grid[y+dy]??=[];for(let dx=0;dx<cell.colSpan;dx++)grid[y+dy][x+dx]=cell.innerText.trim()}
+                                                  x+=cell.colSpan;
+                                                }y++;
+                                              }return grid.slice(0,y).map(r=>r.join(' | ')).join('\\n')
+                                            }''', unit.get('end_before_text') or boundary.locator('td,th').first.inner_text().strip()))
+                                        else:
+                                            if source.get('dismiss_selectors'):
+                                                region.scroll_into_view_if_needed(timeout=CONTENT_TIMEOUT_MS)
+                                                page.wait_for_timeout(PAGE_SETTLE_MS)
+                                                dismiss_overlays()
+                                            from .evidence_capture import table_overview
+                                            table_overview(page, region, out/name)
+                                            if unit.get('table_grid'):
+                                                region_texts.append(region.evaluate('''table=>{let grid=[],y=0;for(const row of table.querySelectorAll('tr')){grid[y]??=[];let x=0;for(const cell of row.cells){while(grid[y][x]!==undefined)x++;for(let dy=0;dy<cell.rowSpan;dy++){grid[y+dy]??=[];for(let dx=0;dx<cell.colSpan;dx++)grid[y+dy][x+dx]=cell.innerText.trim()}x+=cell.colSpan}y++}return grid.slice(0,y).map(r=>r.join(' | ')).join('\\n')}'''))
+                                            else:
+                                                region_texts.append(region.inner_text())
+                                        images.append(name)
+                                    body = "\n\n".join(region_texts)
+                                    complete = bool(body.strip())
+                                else:
+                                    body = full_body
                                     name = f"{page_id}_overview.png"
                                     page.screenshot(path=str(out/name),full_page=True,animations="disabled",timeout=SCREENSHOT_TIMEOUT_MS)
                                     images.append(name)
@@ -132,7 +208,7 @@ def capture_sources(config, out):
                                             if allowed(candidate, domains) and urldefrag(candidate)[0] not in seen:
                                                 queue.append((candidate, depth + 1))
                             (out / f"{page_id}.txt").write_text(body, encoding="utf8")
-                            record = {"id": page_id, "bank": source["bank"], "url": final, "requested_url": url,
+                            record = {"id": page_id, "bank": source["bank"], "source_id": source['id'], "url": final, "requested_url": url,
                                           "captured_at": datetime.now(timezone.utc).isoformat(), "text": body,
                                           "images": images, "ok": True, "complete": complete,
                                           "capture_scope": "pdf" if urlparse(url).path.lower().endswith(".pdf") else ("configured_regions" if source.get("capture_selectors") else "full_page"),
@@ -150,17 +226,20 @@ def capture_sources(config, out):
                             if not urlparse(url).path.lower().endswith('.pdf'):
                                 try:(out / f'{page_id}.failure.html').write_text(page.content(), encoding='utf8')
                                 except Exception:pass # Preserve the original navigation error.
-                            errors.append(f'{source["bank"]} {url}: {type(exc).__name__}: {str(exc)[:250]}')
+                            message=f'{source["bank"]} {url}: {type(exc).__name__}: {str(exc)[:600]}'
+                            errors.append(message)
+                            failures.append(dict(source_id=source['id'],bank=source['bank'],url=url,depth=depth,error=message,retryable=transient(exc)))
                         finally:
                             page.close()
-                    remaining = {urldefrag(u)[0] for u, _ in queue} - seen
+                            save(out / 'capture.json', dict(pages=pages, errors=errors, failures=failures, complete=False))
+                    remaining = {urldefrag(u)[0] for u, _ in queue} - seen - set(source.get('_skip_urls',[]))
                     if remaining:
                         errors.append(f'{source["bank"]}来源发现达到上限，仍有{len(remaining)}个候选链接待核查')
                 finally:
                     context.close()
         finally:
             browser.close()
-    save(out / "capture.json", {"pages": pages, "errors": errors})
+    save(out / "capture.json", {"pages": pages, "errors": errors, "failures": failures, "complete": True})
     return pages, errors
 
 

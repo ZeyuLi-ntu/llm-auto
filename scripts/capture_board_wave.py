@@ -1,5 +1,8 @@
 """Batch capture bank-specific board sections and literal evidence tasks."""
+from market_rates.network_retry import goto as network_goto
 from market_rates.link_registry import discovery_folder
+from market_rates.source_recovery import SourceChanged
+from market_rates.semantic_tables import locate
 from market_rates.browser_wait import PAGE_LOAD_TIMEOUT_MS, CONTENT_TIMEOUT_MS, SCREENSHOT_TIMEOUT_MS, PAGE_SETTLE_MS, SCROLL_SETTLE_MS
 import argparse,hashlib,re
 from pathlib import Path
@@ -39,7 +42,7 @@ def shot(page,locator,path):
     from market_rates.evidence_capture import table_overview
     table_overview(page,locator,path)
 
-def capture(discovery,out,modern_sources=False,ocbc_modern=False,icbc_hlf_modern=False):
+def capture(discovery,out,modern_sources=False,ocbc_modern=False,icbc_hlf_modern=False,banks=None):
     discovery=Path(discovery);out=Path(out);ev=out/'evidence';ev.mkdir(parents=True,exist_ok=False)
     sections=[];pages=[];tasks=[];errors=[];now=datetime.now(timezone.utc).isoformat()
     with sync_playwright() as pw:
@@ -48,10 +51,11 @@ def capture(discovery,out,modern_sources=False,ocbc_modern=False,icbc_hlf_modern
             enrolled=[s for s in SECTIONS if not modern_sources or s[4] not in ['maybank-sgd-board','scb-fx-board']]
             if ocbc_modern:enrolled=[s for s in enrolled if s[1]!='OCBC']
             if icbc_hlf_modern:enrolled=[s for s in enrolled if s[1]!='HLF']
+            if banks:enrolled=[s for s in enrolled if s[1] in banks]
             for key in dict.fromkeys(x[0] for x in enrolled):
                 src=load(discovery_folder(discovery,key)/'source.json');p=ctx.new_page();bank=src['bank']
                 try:
-                    resp=p.goto(src['url'],wait_until='domcontentloaded',timeout=PAGE_LOAD_TIMEOUT_MS)
+                    resp=network_goto(p,src['url'],wait_until='domcontentloaded',timeout=PAGE_LOAD_TIMEOUT_MS)
                     if not resp or resp.status!=200:raise ValueError('Bank source unavailable')
                     p.wait_for_timeout(PAGE_SETTLE_MS);(ev/(key+'.html')).write_text(p.content(),encoding='utf8')
                     terms=[]
@@ -65,12 +69,10 @@ def capture(discovery,out,modern_sources=False,ocbc_modern=False,icbc_hlf_modern
                     for _,bank,cur,idx,pid in [s for s in enrolled if s[0]==key]:
                         indices=range(p.locator('table').count()) if idx==-1 else [idx]
                         for index in indices:
-                            table=p.locator('table').nth(index)
+                            table,identity=locate(p,src,key,index)
                             if not table.is_visible():raise ValueError('Selected table is hidden')
                             rows=table.evaluate(PHYSICAL)
                             # Only physical cells are copied; no duplicate merged headings.
-                            original=next(t for t in src['tables'] if t['index']==index)['text']
-                            if re.sub(r'\s','',original)!=re.sub(r'\s','',table.inner_text()):raise ValueError('Source changed since discovery; recapture inventory')
                             tid=pid+('-'+str(index) if idx==-1 else '');name=tid+'.png'
                             shot(p,table,ev/name);images.append(name)
                             cap=table.locator('caption');cb=cap.bounding_box() if cap.count() else None
@@ -87,10 +89,10 @@ def capture(discovery,out,modern_sources=False,ocbc_modern=False,icbc_hlf_modern
                                 rows=kept;taskimages=[name]
                             else:taskimages=[name]
                             tasks.append(dict(id=tid,bank=bank,kind='grid',expected=rows,images=taskimages,page_id=key))
-                            sections.append(dict(id=tid,bank=bank,currency=cur,product_id=pid,table=index,rows=rows,task_ids=[tid]+terms,page_id=key))
+                            sections.append(dict(id=tid,bank=bank,currency=cur,product_id=pid,table=index,dom_table=identity['index'],selection='content',rows=rows,task_ids=[tid]+terms,page_id=key))
                     pages.append(dict(id=key,bank=bank,currency='multi',rate_type='board',url=p.url,text=text,images=images+[n for t in tasks if t['page_id']==key and t['kind']=='text' for n in t['images']],ok=True,complete=True,captured_at=now,sha256=hashlib.sha256(text.encode()).hexdigest()))
                     print(key,'captured',len([x for x in sections if x['page_id']==key]),flush=True)
-                except Exception as exc:errors.append(dict(bank=bank,source=key,error=str(exc)));print(key,'ERROR',str(exc)[:160],flush=True)
+                except Exception as exc:errors.append(dict(bank=bank,source=key,error=str(exc),code='source_changed' if isinstance(exc,SourceChanged) else 'capture_failed'));print(key,'ERROR',str(exc)[:160],flush=True)
                 finally:p.close()
         finally:b.close()
     for page in pages:page['image_hashes']={n:hashlib.sha256((ev/n).read_bytes()).hexdigest() for n in page['images']}

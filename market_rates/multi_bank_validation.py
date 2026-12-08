@@ -61,8 +61,12 @@ def plan_multi(run_folder,report,rainbow,inspection,output,approved=None):
     deferred_offers=[r for r in offers if f'{r["bank"]}/{r["product_id"]}/{r["tenor_value"]}{r["tenor_unit"]}' in deferred_tenors]
     presentation=[dict(r,reference_quote=promo_reference_allowed(r,run['as_of'],policy))
                   for r in offers if r not in deferred_offers]
-    all_groups=build_views(presentation,cfg,{},run['as_of'],include_reference_quotes=True)['groups']
-    groups=included_groups(all_groups,policy)
+    # Discover new actual tenors without inventing a display bucket. Groups
+    # with no matching report section are retained in the source and reported
+    # as exclusions below, rather than aborting the whole collection.
+    presentation_cfg=dict(cfg,allow_actual_tenors=True)
+    all_groups=build_views(presentation,presentation_cfg,{},run['as_of'],include_reference_quotes=True)['groups']
+    policy_groups=included_groups(all_groups,policy)
     unavailable=[u for u in build_updates(offers,{},cfg,run['as_of']) if u['main_pct'] is None and u['status'] in ['已停止提供','已过期','尚未生效']]
     snap=load(inspection);book=read_xlsx(report);sheet=book['SGD促销']
     shift=column_mode(run['as_of'],snap['baseline_date']) if snap.get('baseline_date') else 1
@@ -77,6 +81,11 @@ def plan_multi(run_folder,report,rainbow,inspection,output,approved=None):
             if sections and tenor in sections:sections[tenor]['end']=row-1
             tenor=m[1]+'M';sections[tenor]=dict(start=row,end=max(x['row'] for x in snap['report']))
         if name in base:blocks.append(dict(bank=name,tenor=tenor,start=row,end=merges.get(row,row)))
+    # The bank can publish a new tenor before the user's report and rainbow
+    # templates gain a matching section. Keep its verified quote in the source
+    # ledger, but do not invent a spreadsheet position or mix it into 24M.
+    unmapped_groups=[g for g in policy_groups if g['display_tenor'] not in sections]
+    groups=[g for g in policy_groups if g['display_tenor'] in sections]
     inputs=[]
     for g in groups:
         previous=next((v for v in (approved or {}).get('groups',[]) if v['id']==g['id']),None)
@@ -189,11 +198,22 @@ def plan_multi(run_folder,report,rainbow,inspection,output,approved=None):
         for c,t in enumerate(headers,3):
             summary.append(dict(row=sr['row'],col=c,bank=name,tenor=t,
                 input_rows=[r['input_row'] for g in groups if g['bank'] in names and g['display_tenor']==t for r in g['details']]))
-    date_rows=[int(a[1:]) for a,v in sheet.items() if a.startswith('A') and a[1:].isdigit() and v=='日期']
+    # Recent templates label every tenor header "银行" rather than "日期".
+    # Restrict the match to the repeated header layout so bank data cannot
+    # accidentally be treated as a date row.
+    date_rows=[int(a[1:]) for a,v in sheet.items()
+               if a.startswith('A') and a[1:].isdigit()
+               and v in ('日期','银行')
+               and (sheet.get('B'+a[1:]) in ('金额','全部公开报价')
+                    or (v == '日期' and sheet.get('B'+a[1:]) is None))
+               and sheet.get('C'+a[1:]) == sheet.get('C3')]
+    if not date_rows or 3 not in date_rows:
+        raise ValueError('SGD促销日期表头未识别；请检查各期限区的银行/金额/日期列')
     current=[a for a,v in sheet.items() if re.fullmatch(r'C\d+',a) and v is not None]
     deltas=[]
     for a in daily_change_cells(read_xlsx(report,formulas=True,merge_anchors_only=True)['SGD促销']):
         col,row=re.fullmatch(r'([A-Z]+)(\d+)',a).groups();ci=0
+        if int(row) in date_rows:continue
         for char in col:ci=ci*26+ord(char)-64
         target_row=moved(int(row))
         deltas.append(dict(source=a,row=target_row,col=ci+shift,formula=daily_change_formula(target_row)))
@@ -231,9 +251,10 @@ def plan_multi(run_folder,report,rainbow,inspection,output,approved=None):
         if receipt.get('note') and receipt.get('offer'):
             plan['manual_notes'][group_key(receipt['offer'])]=receipt['note']
     for kind,word in [('report','调研'),('rainbow','彩虹表')]:plan[kind+'_output']=str((out/(run['as_of'].replace('-','')+'_'+label+'_'+word+'.xlsx')).resolve())
-    exclusions=[dict(bank=g['bank'],product_id=g['product_id'],tenor=g['display_tenor'],quotes=len(g['details']),reason='配置明确排除的产品或银行') for g in all_groups if g not in groups]
+    exclusions=[dict(bank=g['bank'],product_id=g['product_id'],tenor=g['display_tenor'],quotes=len(g['details']),reason='配置明确排除的产品或银行') for g in all_groups if g not in policy_groups]
+    exclusions += [dict(bank=g['bank'],product_id=g['product_id'],tenor=g['display_tenor'],quotes=len(g['details']),
+                        reason='模板尚无此实际期限的展示映射，需处理；保留来源证据，未插表' if display_tenor(g['winner'],cfg) is None else '调研和彩虹表尚无此期限分区；保留来源证据，未插表') for g in unmapped_groups]
     exclusions += [dict(bank=r['bank'],product_id=r['product_id'],tenor=str(r['tenor_value'])+r['tenor_unit'],quotes=1,reason='配置明确暂缓的实际期限') for r in deferred_offers]
-    exclusions += [dict(bank=r['bank'],product_id=r['product_id'],tenor=str(r['tenor_value'])+r['tenor_unit'],quotes=1,reason='模板尚无此实际期限的展示映射，需处理') for r in presentation if display_tenor(r,cfg) is None]
     plan['scope_exclusions']=exclusions
     save(out/'table-validation-plan.json',plan)
     save(out/'scope-exclusions.json',exclusions)

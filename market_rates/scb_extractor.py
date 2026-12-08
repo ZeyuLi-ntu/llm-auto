@@ -56,6 +56,8 @@ channels: copy the contiguous phrase listing ALL allowed placement channels (not
 periods: copy the printed date range, with both endpoints. Do not supply dates from memory.
 other_conditions: copy any ADDITIONAL eligibility restriction on this page beyond the table, dates and
 channels. Do not include navigation labels, links to other products or the words 'Additional info'.
+Each other_conditions quote must come from ONE continuous span of the source. If the table,
+periods or channels already cover a condition, leave it out instead of combining sentences.
 Quotes and *_text must be exact, continuous visible text, with whitespace normalization allowed.
 Do not insert ellipses, translate, change punctuation or complete from another source.
 Use product_id from the catalog only if the product matches. Otherwise use new: plus a short name.
@@ -388,28 +390,48 @@ def extract(lane, pages, evidence_dir, config, as_of, *, replay_only=False):
                 replayed = candidate
                 raw = response
                 break
-        if replayed is None:
-            if replay_only:raise ValueError('缺少与原始请求完全匹配的SCB转录，禁止无证据重放：'+unit['label'])
-            raw = request_json(config, "/api/chat", payload, timeout=chosen["timeout_seconds"])
-        filename = f"ollama-{lane}-unit{number}-{stamp}.json"
-        save(root / filename, {"unit": {k: v for k, v in unit.items() if k != "page"}, "page_id": unit["page"]["id"],
-                               "request_sha256": request_hash, "response": raw,
-                               "replayed_from": str(replayed) if replayed else None})
-        if raw.get("done") is not True or raw.get("done_reason") != "stop":
-            raise RuntimeError("逐页模型响应未完整结束，不能使用部分结果")
-        if raw.get("prompt_eval_count", 0) + raw.get("eval_count", 0) >= chosen["num_ctx"]:
-            raise RuntimeError("逐页推理已达到上下文预算")
-        body = json.loads(raw.get("message", {}).get("content", ""))
-        if terms_pdf:
-            if set(body) != {"text", "unreadable"}:
-                raise ValueError("条款图像转录字段错误")
-            bound.append((unit, bind_terms_text(body["text"], body["unreadable"], unit, lane, catalog)))
-        else:
-            if set(body) != set(TABLE_SCHEMA["properties"]):
-                raise ValueError("报价表转录字段错误")
-            body["terms"] = [{**item, "kind": "other"} for item in body.pop("other_conditions")]
-            body["coverage_complete"] = not body["unreadable"]
-            bound.append((unit, bind_unit(body, unit, lane)))
+        if replayed is None and replay_only:
+            raise ValueError('缺少与原始请求完全匹配的SCB转录，禁止无证据重放：'+unit['label'])
+        correction = None
+        for attempt in range(2):
+            if replayed is None:
+                raw = request_json(config, "/api/chat", payload, timeout=chosen["timeout_seconds"])
+            filename = f"ollama-{lane}-unit{number}-{stamp}" + (f"-retry{attempt}" if attempt else "") + ".json"
+            save(root / filename, {"unit": {k: v for k, v in unit.items() if k != "page"}, "page_id": unit["page"]["id"],
+                                   "request_sha256": request_hash, "response": raw,
+                                   "replayed_from": str(replayed) if replayed else None,
+                                   "correction": correction})
+            if raw.get("done") is not True or raw.get("done_reason") != "stop":
+                raise RuntimeError("逐页模型响应未完整结束，不能使用部分结果")
+            if raw.get("prompt_eval_count", 0) + raw.get("eval_count", 0) >= chosen["num_ctx"]:
+                raise RuntimeError("逐页推理已达到上下文预算")
+            body = json.loads(raw.get("message", {}).get("content", ""))
+            if terms_pdf:
+                if set(body) != {"text", "unreadable"}:
+                    raise ValueError("条款图像转录字段错误")
+                parsed = bind_terms_text(body["text"], body["unreadable"], unit, lane, catalog)
+            else:
+                if set(body) != set(TABLE_SCHEMA["properties"]):
+                    raise ValueError("报价表转录字段错误")
+                body["terms"] = [{**item, "kind": "other"} for item in body.pop("other_conditions")]
+                body["coverage_complete"] = not body["unreadable"]
+                try:
+                    parsed = bind_unit(body, unit, lane)
+                except ValueError as exc:
+                    if replay_only or attempt or "原文摘录不是来源中的连续文字" not in str(exc):
+                        raise
+                    correction = str(exc)
+                    # Keep the rejected response for audit, then ask the model to
+                    # correct its own transcription against the same source text.
+                    payload = {**payload, "messages": messages + [
+                        {"role": "assistant", "content": raw["message"]["content"]},
+                        {"role": "user", "content": "A quote in your JSON is not one contiguous source excerpt. Recheck EVERY quote against SOURCE TEXT. Remove redundant other_conditions and repair any remaining quote using exact source spelling, including footnote digits. Return the full corrected JSON."},
+                    ]}
+                    request_hash = digest(payload)
+                    replayed = None
+                    continue
+            bound.append((unit, parsed))
+            break
         traces.append({"unit": unit["label"], "raw_response_file": filename, "elapsed_seconds": round(time.monotonic()-started, 3),
                        "input_tokens": 0 if replayed else raw.get("prompt_eval_count"), "output_tokens": 0 if replayed else raw.get("eval_count"),
                        "replayed_from": str(replayed) if replayed else None})

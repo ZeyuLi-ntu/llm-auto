@@ -1,4 +1,5 @@
 """UOB / ICBC / BOC: discover current public promotion pages from the link book."""
+from market_rates.network_retry import goto as network_goto
 from market_rates.browser_wait import PAGE_LOAD_TIMEOUT_MS, CONTENT_TIMEOUT_MS, SCREENSHOT_TIMEOUT_MS, PAGE_SETTLE_MS, SCROLL_SETTLE_MS
 from datetime import datetime,timezone,timedelta
 from pathlib import Path
@@ -12,6 +13,9 @@ from market_rates.boc_discovery import latest_promotion_url
 BANKS={'UOB':('uob-sgd-promo','UOB SGD Fixed Deposit Promotion'),
        'ICBC':('icbc-sgd-promo','ICBC SGD Fixed Deposit Promotion'),
        'BOC':('boc-sgd-mobile','BOC SGD Mobile Fixed Deposit')}
+BOC_WELCOME_TABLE='.trs_editor_view > table:has-text("仅限新客户")'
+BOC_MOBILE_TABLE='.trs_editor_view > table:has-text("手机银行"):has-text("新元"):not(:has-text("仅限新客户"))'
+BOC_MOBILE_TERMS='.trs_editor_view > ul:has-text("定期存款促销利率有效期")'
 
 def configuration(links,out):
     from playwright.sync_api import sync_playwright
@@ -35,13 +39,19 @@ def configuration(links,out):
                         if route.request.is_navigation_request() and not allowed(route.request.url,domains):route.abort()
                         else:route.continue_()
                     page.route('**/*',guard)
-                    response=page.goto(url,wait_until='domcontentloaded',timeout=PAGE_LOAD_TIMEOUT_MS)
+                    response=network_goto(page,url,wait_until='domcontentloaded',timeout=PAGE_LOAD_TIMEOUT_MS)
                     page.wait_for_timeout(PAGE_SETTLE_MS)
                     if not response or response.status>=400:raise ValueError('Official page unavailable: '+url)
                     refs=page.locator('a[href]').evaluate_all('els=>els.map(e=>({text:e.innerText,url:e.href}))')
                     save(out/(bank+'.json'),dict(url=url,links=refs,captured_at=datetime.now(timezone.utc).isoformat()))
                     if bank=='BOC':
                         url=latest_promotion_url(refs,today)
+                        article=network_goto(page,url,wait_until='domcontentloaded',timeout=PAGE_LOAD_TIMEOUT_MS)
+                        if not article or article.status>=400:raise ValueError('Official BOC article unavailable: '+url)
+                        welcome_count=page.locator(BOC_WELCOME_TABLE).count()
+                        mobile_count=page.locator(BOC_MOBILE_TABLE).count()
+                        if welcome_count>1 or mobile_count!=1:
+                            raise ValueError('BOC product table missing or ambiguous: '+url)
                 finally:page.close()
                 def source(key,u,**extra):
                     if not allowed(u,domains):raise ValueError('Unregistered official campaign domain: '+u)
@@ -61,11 +71,17 @@ def configuration(links,out):
                     if len(urls)!=1:raise ValueError('Missing ICBC fixed deposit terms')
                     cfg['sources'].append(source('ICBC-terms',urls[0]))
                 else:
-                    welcome='boc-sgd-welcome';cfg['products'].append(dict(id=welcome,bank=bank,name='BOC New Customer SGD Fixed Deposit',personal_status='unknown',expected=True))
-                    cfg['sources'].append(source('BOC-rates',url,device_scale_factor=3,capture_units=[
-                        unit('.trs_editor_view > table:nth-of-type(1)',welcome),
-                        dict(**unit('.trs_editor_view > table:nth-of-type(2)'),end_before='tr:has(td:text-is("美元"))',end_before_text='美元'),
-                        unit('.trs_editor_view > ul',pid,'terms'),unit('.trs_editor_view > ul',welcome,'terms')]))
+                    units=[
+                        dict(**unit(BOC_MOBILE_TABLE),end_before='tr:has(td:text-is("美元"))',end_before_text='美元'),
+                        unit(BOC_MOBILE_TERMS,pid,'terms')]
+                    if welcome_count:
+                        welcome='boc-sgd-welcome'
+                        cfg['products'].append(dict(id=welcome,bank=bank,name='BOC New Customer SGD Fixed Deposit',personal_status='unknown',expected=True))
+                        units.insert(0,unit(BOC_WELCOME_TABLE,welcome))
+                        units.append(unit(BOC_MOBILE_TERMS,welcome,'terms'))
+                    else:
+                        cfg['tenor_map']={k:v for k,v in cfg['tenor_map'].items() if not k.startswith('BOC/boc-sgd-welcome/')}
+                    cfg['sources'].append(source('BOC-rates',url,device_scale_factor=3,capture_units=units))
         finally:browser.close()
     return cfg
 

@@ -3,20 +3,42 @@ import argparse
 from collections import defaultdict
 from copy import copy
 import html
+import json
 from pathlib import Path
 import re
 import openpyxl
+from openpyxl.worksheet.formula import ArrayFormula
 from openpyxl.formula import Tokenizer
 from openpyxl.utils import get_column_letter,column_index_from_string
 from market_rates.common import load,save
 from market_rates.table_validation import sha
 from market_rates.export import make_plan
-from xml.etree.ElementTree import tostring
+
+def icon_signature(icon_set):
+    """Compare rule meaning: Excel omits explicit OOXML default attributes."""
+    node = icon_set.to_tree()
+    node.attrib.setdefault('showValue', '1')
+    node.attrib.setdefault('reverse', '0')
+    for threshold in node:
+        if threshold.tag.rsplit('}', 1)[-1] == 'cfvo':
+            threshold.attrib.setdefault('gte', '1')
+    def signature(element):
+        return (element.tag, tuple(sorted(element.attrib.items())), element.text,
+                tuple(signature(child) for child in element))
+    return signature(node)
+
+
+def pane_signature(sheet):
+    """Frozen row/column counts are independent of the pane's scroll position."""
+    pane = sheet.sheet_view.pane
+    if pane is None:
+        return None
+    return pane.state, pane.xSplit or 0, pane.ySplit or 0
 
 def icon_cells(sheet):
     result=defaultdict(set)
     for region in sheet.conditional_formatting:
-        icons=[tostring(rule.iconSet.to_tree()) for rule in sheet.conditional_formatting[region] if rule.type=='iconSet']
+        icons=[icon_signature(rule.iconSet) for rule in sheet.conditional_formatting[region] if rule.type=='iconSet']
         if not icons:continue
         for area in region.sqref.ranges:
             for row in range(area.min_row,area.max_row+1):
@@ -24,7 +46,23 @@ def icon_cells(sheet):
     return result
 
 def moved(row,plan):return row+sum(i['count'] for i in plan['report_inserts'] if i['at']<=row)
+def same_preserved_value(sheet,expected,actual):
+    if isinstance(expected,ArrayFormula) and isinstance(actual,ArrayFormula):
+        return (expected.text,expected.ref)==(actual.text,actual.ref)
+    if expected==actual:return True
+    if all(isinstance(v,(int,float)) and not isinstance(v,bool) for v in (expected,actual)):
+        return abs(expected-actual)<1e-12
+    # Excel removes optional quotes around this no-space sheet name when it
+    # saves Premier formulas. The reference and every other token must match.
+    if sheet!='Premier Rates' or not all(isinstance(v,str) and v.startswith('=') for v in (expected,actual)):
+        return False
+    quoted="'本期专属明细'!"
+    return quoted in expected and expected.replace(quoted,'本期专属明细!')==actual
+
 def formula_after(formula,plan,own=False):
+    if isinstance(formula,ArrayFormula):
+        if own:raise ValueError('Array formula in shifted SGD promotion range needs explicit handling')
+        return formula
     tokens=Tokenizer(formula).items
     for t in tokens:
         if t.type!='OPERAND' or t.subtype!='RANGE':continue
@@ -47,7 +85,11 @@ def style(c):
 def check(path):
     plan=load(path);out=Path(path).resolve().parent;checks=load(out/'native-checks.json');diffs=[];style_pairs={};errors=[];old_errors=[];old_formula_errors=0;history_diffs=[]
     date_shift=plan.get('date_column_shift',1)
-    def add(name,ok,detail=''):checks.append(dict(name=name,passed=bool(ok),detail=detail))
+    def add(name,ok,detail=''):
+        # Saved workbook checks can include Excel date objects in diagnostics.
+        # Keep the JSON record readable without changing comparison values.
+        safe_detail=json.loads(json.dumps(detail,ensure_ascii=False,default=str))
+        checks.append(dict(name=name,passed=bool(ok),detail=safe_detail))
     edited_b={u['start']+i for u in plan['report_updates'] if u['group'] for i in range(min(len(u['group']['details']),u['end']-u['start']+1))}
     edited_b.update(u['start'] for u in plan['report_updates'] if u.get('missing_status'))
     summary_cells={f'{get_column_letter(v["col"])}{v["row"]}' for v in plan['summary']}|{'B2'}
@@ -71,7 +113,7 @@ def check(path):
         for ws in a:
             dest=b[ws.title];shift=kind=='report' and ws.title=='SGD促销';rb=kind=='rainbow' and ws.title=='SGD Promotional Rate'
             add(kind+'/'+ws.title+' 表格对象保留',list(ws.tables)==list(dest.tables))
-            add(kind+'/'+ws.title+' 冻结设置保留',ws.freeze_panes==dest.freeze_panes)
+            add(kind+'/'+ws.title+' 冻结设置保留',pane_signature(ws)==pane_signature(dest))
             for row in ws:
                 for cell in row:
                     target=dest.cell(moved(cell.row,plan) if shift else cell.row,cell.column+date_shift if shift and cell.column>=3 else cell.column)
@@ -82,7 +124,7 @@ def check(path):
                     if kind=='report' and ws.title=='最高报价汇总 ' and cell.coordinate in summary_cells:continue
                     expected=formula_after(cell.value,plan,shift) if kind=='report' and cell.data_type=='f' else cell.value
                     if shift and cell.coordinate in deltas:expected=deltas[cell.coordinate]['formula']
-                    if expected!=target.value:diffs.append([kind,ws.title,cell.coordinate,target.coordinate,str(expected),str(target.value)])
+                    if not same_preserved_value(ws.title,expected,target.value):diffs.append([kind,ws.title,cell.coordinate,target.coordinate,str(expected),str(target.value)])
                     if shift and cell.column>=3+(date_shift==0) and cell.coordinate not in deltas:
                         old=ac[ws.title][cell.coordinate].value;new=bc[ws.title][target.coordinate].value
                         if old!=new and not (isinstance(old,(int,float)) and isinstance(new,(int,float)) and abs(old-new)<1e-12):history_diffs.append([cell.coordinate,target.coordinate,str(old),str(new)])
@@ -145,6 +187,8 @@ def check(path):
                     cell=rb.cell(block['target_start']+n,rg['col']+1)
                     add('保存后的彩虹表报价 '+d['product_id']+'/'+str(d['tenor_value'])+'/'+str(d['input_row']),abs(cell.value-float(d['rate_pct'])/100)<1e-12)
                     add('期限颜色 '+cell.coordinate,cell.fill.fgColor.rgb[-6:]==baseline.cell(3,rg['col']+1).fill.fgColor.rgb[-6:])
+                    description=rb.cell(block['target_start']+n,rg['col']+2)
+                    add('期限说明颜色 '+description.coordinate,description.fill.fgColor.rgb[-6:]==baseline.cell(3,rg['col']+1).fill.fgColor.rgb[-6:])
                     if d['amount_max'] and float(d['amount_max'])%1:
                         text=rb.cell(block['target_start']+n,rg['col']+2).value or ''
                         add('金额边界小数完整显示 '+cell.coordinate,format(float(d['amount_max']),',.2f') in text,text)

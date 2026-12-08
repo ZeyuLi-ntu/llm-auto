@@ -24,7 +24,12 @@ def check_output(out):
         if kind=='report':
             for m in p['matrices']:
                 s=v[m['sheet']]
-                date_value=s.cell(1,15 if m['currency']=='SGD' else 10).value
+                date_col=15 if m['currency']=='SGD' else 10
+                date_cell=s.cell(1,date_col)
+                if isinstance(date_cell,openpyxl.cell.cell.MergedCell):
+                    merged=next(area for area in s.merged_cells.ranges if date_cell.coordinate in area)
+                    date_cell=s.cell(merged.min_row,merged.min_col)
+                date_value=date_cell.value
                 ck(m['sheet']+' current date heading',hasattr(date_value,'strftime') and date_value.strftime('%Y-%m-%d')==p['as_of'])
                 for g in m['groups']:
                     ck(m['sheet']+' bank '+g['bank'],s.cell(g['target_row'],m['bank_col']).value==g['label'])

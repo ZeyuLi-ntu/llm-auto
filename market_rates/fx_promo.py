@@ -68,7 +68,7 @@ def promotion_dates(s):
     quotes=sorted(s.get('extra_evidence',[]),key=lambda e:'terms' not in e['page_id'])
     for e in quotes:
         q=e['quote'];compact=re.sub(r'\s+',' ',q)
-        if not (re.search(r'promot',q,re.I) and re.search(r'valid from|available from|commences on|begins',compact,re.I)):continue
+        if not (re.search(r'promot',q,re.I) and re.search(r'valid from|available from|commences on|begins|starts on',compact,re.I)):continue
         matches=re.findall(pattern,q,re.I);dates=[]
         for d,m,y in matches:
             dates.append(datetime.strptime(f'{d} {m[:3]} {y}','%d %b %Y').date().isoformat())

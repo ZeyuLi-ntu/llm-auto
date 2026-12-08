@@ -22,6 +22,11 @@ if($env:RATE_OLLAMA_URL){$rateBaseUrl=$env:RATE_OLLAMA_URL}
 $rateUri=[Uri]$rateBaseUrl
 if($rateUri.Scheme -ne 'http' -or $rateUri.DnsSafeHost -notin @('localhost','127.0.0.1','::1') -or $rateUri.AbsolutePath -ne '/' -or $rateUri.UserInfo -or $rateUri.Query -or $rateUri.Fragment){throw 'Only a loopback HTTP Ollama address is allowed.'}
 $rateVersionUrl=$rateBaseUrl.TrimEnd('/')+'/api/version'
+. (Join-Path $PSScriptRoot 'model_process_ownership.ps1')
+if($ollamaPath){
+    $registeredBinary=if([IO.Path]::IsPathRooted($ollamaPath)){$ollamaPath}else{[IO.Path]::GetFullPath((Join-Path $projectRoot $ollamaPath))}
+    Clear-ProjectOrphanModelRunners (Join-Path $projectRoot 'data/local-model') $registeredBinary
+}
 try {
     $version=Invoke-RestMethod -Uri $rateVersionUrl -TimeoutSec 2
 } catch { $version=$null }
@@ -57,4 +62,4 @@ if (-not $ready) { throw 'Ollama did not become ready; inspect the log directory
 @{pid=$server.Id; binary=$ollamaPath; version=$ready.version; started_at=(Get-Date).ToUniversalTime().ToString('o'); stderr=(Join-Path $runtimeDir ($stamp+'.err.log'))} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $runtimeDir 'service.json') -Encoding UTF8
 Write-Output ('Started local-only Ollama '+$ready.version+', PID '+$server.Id+'. No models downloaded.')
 Write-Output ('Logs: '+$runtimeDir)
-Write-Output ('To download the configured model, run: & "'+$ollamaPath+'" pull qwen3.5:4b')
+Write-Output ('To download the configured model, run: & "'+$ollamaPath+'" pull '+$rateSettings.models.text_model)

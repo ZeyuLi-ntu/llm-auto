@@ -14,11 +14,12 @@ from market_rates.report_xml import Book, M, NS, R, P, address, serialize, Style
 from market_rates.report_format import (Quote, customer_is_personal, winner, clean_amount,
     eligibility_from_amount, match_previous, format_report, serial, compact_notes, sgd_quotes,
     historical_rate, row_contexts, find_previous, format_matrix, format_history, first_delta, format_summary_details,
-    public_quote_captions, quote_notes, show_audience_labels, format_premier, width_map, set_columns)
+    public_quote_captions, quote_notes, show_audience_labels, format_premier, width_map, set_columns,
+    citi_personal_product)
 import json
 
 
-def fixture(path,day,*,sources=True,prior_rate='0.018',missing_cache=False):
+def fixture(path,day,*,sources=True,prior_rate='0.018',missing_cache=False,extra_sheets=()):
     """Deliberately different template/source row heights and native extensions."""
     wb=ET.Element(M+'workbook')
     sheets=ET.SubElement(wb,M+'sheets')
@@ -66,6 +67,8 @@ def fixture(path,day,*,sources=True,prior_rate='0.018',missing_cache=False):
          'B11':'9M Personal','C11':D('0.016'),'D11':D('0.015')}
     sheet('最高报价汇总 ',{'B2':'新元促销利率','F2':serial(date(2026,10,1)),'B3':'Bank','C3':'1M','D3':'3M','E3':'6M','F3':'9M','G3':'12M','H3':'18M','I3':'24M','B4':'HSBC','E4':D('0.020'),'B5':'HLF','F5':D('0.019')})
     sheet('SGD促销',sgd,['A5:A6','C5:C6','A10:A11'])
+    for name,values,merges in extra_sheets:
+        sheet(name,values,merges)
     if sources:
         values={'A3':'银行','H3':'年利率'}
         rows=[('HSBC','6M','Personal',prior_rate,30000,None),('HSBC','6M','Premier','0.020',30000,None),
@@ -150,6 +153,11 @@ class RuleTests(unittest.TestCase):
         result=winner([self.q('Personal','0.019','8M'),self.q('Personal','0.016')])
         self.assertEqual((result.actual,result.rate),('8M',D('0.019')))
 
+    def test_actual_tenor_label_applies_to_every_bank(self):
+        for bank in ('HLF','UOB','SingFinance'):
+            quote=Quote(bank,'9M','personal','online',D(10000),None,D('0.0208'),'','8M','source',4)
+            self.assertIn('2.08% 实际8个月（列在9个月组比较，非9个月报价）',quote.caption)
+
     def test_amount_keeps_currency_and_exclusive_bounds(self):
         value='外币定存促销 / personal\nCNY ≥500 且<50,000；电子银行/柜台\n电子银行500起存；柜台20,000起存'
         self.assertEqual(clean_amount(value),'CNY ≥500 且<50,000')
@@ -208,6 +216,103 @@ class RuleTests(unittest.TestCase):
         ET.fromstring(output)
 
 
+class HistoryAlignmentTests(unittest.TestCase):
+    def make_history(self, name, values, merges):
+        folder=tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path=Path(folder.name)/'history.xlsx'
+        fixture(path,date(2026,10,28),sources=False,extra_sheets=[(name,values,merges)])
+        book,reference=Book(path),Book(path)
+        audit={'rows_removed':{},'history_alignments':[],'unresolved_history_alignment':[],
+               'retained_amount_conflicts':[],'missing_previous':[]}
+        format_history(book.sheets[name],reference.sheets[name],StyleMap(book,reference),audit)
+        return book.sheets[name],audit
+
+    def test_scb_customer_classes_align_three_generations(self):
+        notes=['网银/手机；Personal Banking；外部新资金',
+               '外币定存促销 / premier；网银/手机；Priority Banking；外部新资金',
+               '外币定存促销 / private；网银/手机；Priority Private Banking；外部新资金']
+        values={'B1':'Tenor: 12 months','B2':'银行','C2':'金额',
+                'D2':serial(date(2026,10,28)),'E2':serial(date(2026,10,21)),
+                'F2':serial(date(2026,10,15)),'G2':serial(date(2026,10,1)),
+                'H2':'当日增幅','I2':'备注','B3':'SCB'}
+        for i in range(3):
+            for row in (3+i,6+i):
+                values[f'C{row}']='USD ≥25,000'
+                values[f'I{row}']=notes[i]
+            values[f'G{3+i}']=D('.043')+D(i)/1000
+            values[f'E{6+i}']=D('.043')+D(i)/1000
+            values[f'F{6+i}']=D('.043')+D(i)/1000
+            row=9+i
+            values[f'C{row}']=f'外币定存促销 / {("personal","premier","private")[i]}\nUSD ≥25,000；网银/手机\n{("Personal Banking","Priority Banking","Priority Private Banking")[i]}；外部新资金'
+            values[f'D{row}']=D('.043')+D(i)/1000
+        sheet,audit=self.make_history('USD促销',values,['B3:B11'])
+        self.assertEqual(audit['rows_removed']['USD促销'],6)
+        self.assertEqual(len(audit['history_alignments']),3)
+        for row,customer in enumerate(('Personal Banking','Priority Banking','Priority Private Banking'),3):
+            self.assertIn(customer,sheet.value(row,3))
+            self.assertEqual(sheet.value(row,4),sheet.value(row,5))
+            self.assertEqual(sheet.value(row,7),sheet.value(row,4))
+            self.assertEqual(sheet.value(row,8),D('0'))
+        self.assertEqual(audit['missing_previous'],[])
+
+    def test_ocbc_low_band_keeps_current_and_old_dates_on_one_row(self):
+        values={'B1':'Tenor: 1 month','B2':'银行','C2':'金额',
+                'D2':serial(date(2026,10,28)),'E2':serial(date(2026,10,21)),
+                'F2':serial(date(2026,10,15)),'G2':serial(date(2026,10,1)),
+                'H2':'当日增幅','I2':'备注','B3':'OCBC',
+                'C3':'$49,999','D3':'-','E3':'-','F3':'-','G3':D('.0321'),
+                'C4':'$50,000 - $99,999','D4':D('.0344'),
+                'C5':'$100,000 - $249,999','D5':D('.0349'),
+                'C6':'$250,000 - $499,999','D6':D('.0359'),
+                'C7':'$500,000','D7':D('.0359'),
+                'C8':'USD ≥5,000 且≤49,999','D8':D('.0329'),
+                'E8':D('.0325'),'F8':D('.0324'),'I8':'网上外币定存挂牌；在线'}
+        sheet,audit=self.make_history('USD挂牌',values,['B3:B8'])
+        self.assertEqual(audit['rows_removed']['USD挂牌'],1)
+        self.assertEqual(sheet.value(3,3),'USD 5,000–49,999')
+        self.assertEqual([sheet.value(3,c) for c in (4,5,6,7)],
+                         [D('.0329'),D('.0325'),D('.0324'),D('.0321')])
+        self.assertEqual(sheet.value(3,8),D('.0004'))
+        self.assertEqual(sheet.value(7,3),'USD ≥500,000')
+        self.assertEqual(len(audit['history_alignments']),1)
+
+    def test_different_scb_qualification_stays_separate_and_is_explained(self):
+        values={'B1':'Tenor: 12 months','B2':'银行','C2':'金额',
+                'D2':serial(date(2026,10,28)),'E2':serial(date(2026,10,21)),
+                'H2':'当日增幅','I2':'备注','B3':'SCB',
+                'C3':'USD ≥25,000','D3':D('.043'),'E3':'-',
+                'I3':'Personal Banking；条款 A',
+                'C4':'USD ≥25,000','D4':'-','E4':D('.042'),
+                'I4':'Personal Banking；条款 B'}
+        sheet,audit=self.make_history('USD促销',values,['B3:B4'])
+        self.assertEqual(audit['rows_removed']['USD促销'],0)
+        self.assertEqual(len(audit['history_alignments']),0)
+        self.assertEqual(len(audit['unresolved_history_alignment']),1)
+        self.assertIn('条件不一致',sheet.value(3,9))
+        self.assertIn('条件不一致',sheet.value(4,9))
+
+    def test_citi_shows_one_highest_personal_row_and_restores_change(self):
+        values={'B1':'Tenor: 1 month','B2':'银行','C2':'金额',
+                'D2':serial(date(2026,10,28)),'E2':serial(date(2026,10,21)),
+                'H2':'当日增幅','I2':'备注','B3':'CITI',
+                'C3':'USD 等值 ≥50,000 且≤5,000,000','D3':'-','E3':D('.0345'),
+                'I3':'必须从另一币种换汇并通过客户顾问办理',
+                'C4':'USD 10k to <10 Mil Citigold/private','D4':D('.05'),
+                'C5':'换汇定存促销 / personal\nUSD 等值 ≥50,000 且≤5,000,000；客户顾问',
+                'D5':D('.0345'),'I5':'必须从另一币种换汇并通过客户顾问办理'}
+        sheet,audit=self.make_history('USD促销',values,['B3:B5'])
+        self.assertEqual(audit['rows_removed']['USD促销'],2)
+        self.assertEqual(sheet.value(3,4),D('.0345'))
+        self.assertEqual(sheet.value(3,5),D('.0345'))
+        self.assertEqual(sheet.value(3,8),D('0'))
+        self.assertEqual(len(audit['citi_personal_rows']),1)
+        self.assertEqual(audit['citi_personal_rows'][0]['excluded'],[4])
+        self.assertIsNotNone(citi_personal_product(
+            '新资金定存促销 / personal\n新客户须先建立Citigold/Private Client财富关系',
+            '现有Citi客户须带入新资金'))
+
+
 class IntegrationTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
@@ -237,12 +342,13 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(s.value(5,4),D('.018'))
         self.assertEqual(s.value(5,8),D('0'))
         self.assertEqual(s.value(9,8),D('.003'))
-        self.assertIn('实际8M',str(s.value(9,10)))
+        self.assertIn('实际8个月',str(s.value(9,10)))
+        self.assertIn('非9个月报价',str(s.value(9,10)))
         self.assertEqual(report['comparison_mode'],'latest_two_columns')
         self.assertIsNone(report['previous'])
         icons=s.root.find(M+'conditionalFormatting/'+M+'cfRule/'+M+'iconSet')
         self.assertEqual([(x.get('type'),x.get('val'),x.get('gte')) for x in icons],
-                         [('num','0',None),('num','0','1'),('num','0','0')])
+                         [('min',None,None),('num','0','1'),('num','0','0')])
         self.assertEqual(b.parts['custom/preserved.bin'],b'keep exactly')
         self.assertTrue(report['sources_unchanged'])
         self.assertTrue(all(hashlib.sha256(p.read_bytes()).hexdigest()==h for p,h in hashes.items()))

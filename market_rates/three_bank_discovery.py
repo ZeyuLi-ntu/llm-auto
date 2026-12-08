@@ -1,4 +1,5 @@
 """Bounded fresh link discovery, starting from the user's link workbook."""
+from market_rates.network_retry import goto as network_goto
 from market_rates.browser_wait import PAGE_LOAD_TIMEOUT_MS, CONTENT_TIMEOUT_MS, SCREENSHOT_TIMEOUT_MS, PAGE_SETTLE_MS, SCROLL_SETTLE_MS
 from datetime import datetime, timezone
 from pathlib import Path
@@ -29,7 +30,7 @@ def discover(links,out):
                 else:route.continue_()
             page.route('**/*',guard)
             try:
-                response=page.goto(url,wait_until='domcontentloaded',timeout=PAGE_LOAD_TIMEOUT_MS)
+                response=network_goto(page,url,wait_until='domcontentloaded',timeout=PAGE_LOAD_TIMEOUT_MS)
                 page.wait_for_timeout(PAGE_SETTLE_MS)
                 if not response or response.status>=400 or not allowed(page.url,domains[bank]):raise ValueError('Official discovery page unavailable')
                 page.locator('body').wait_for(state='attached', timeout=CONTENT_TIMEOUT_MS)

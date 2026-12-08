@@ -29,3 +29,22 @@ def same_amount(a,b,bank='',candidates=()):
         ids={amount_identity(z,bank) for z in candidates if amount_identity(z,bank) and amount_identity(z,bank)[2]==x[2]}
         return len(ids)<=1
     return False
+
+
+def maybank_usd_board_tier(label):
+    """Match the three USD board tiers across old interval/new floor labels."""
+    if re.search(r'\b(?:SGD|CNY|CNH|AUD|NZD|EUR|GBP|CAD|HKD)\b',str(label),re.I):
+        return None
+    value=amount_identity(label,'Maybank')
+    if value is None or value[0]!='range':
+        return None
+    lower,upper=value[1:]
+    allowed={Decimal(10000):{None,Decimal(50000)},
+             Decimal(50000):{None,Decimal(100000)},
+             Decimal(100000):{None}}
+    return lower if upper in allowed.get(lower,set()) else None
+
+
+def same_maybank_usd_board_tier(a,b):
+    tier=maybank_usd_board_tier(a)
+    return tier is not None and tier==maybank_usd_board_tier(b)

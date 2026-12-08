@@ -144,7 +144,9 @@ def plan(source,out,base):
     # Existing USD/CNY rainbow product groups, stable ties by last week's bank order.
     s=rb['USD Rate + Other Currency Rates'];blocks=[]
     for cur,header,start,end in [('USD',3,4,21),('CNY',24,25,29)]:
-        for c in [1,5,9,13,17]:
+        # The CNY rainbow matrix also has 18M and 24M columns. Refresh
+        # these from this batch so old hard-coded quotes cannot survive.
+        for c in ([1,5,9,13,17,21,25] if cur=='CNY' else [1,5,9,13,17]):
             t=s.get(col(c)+str(header));oldorder=[canonical_bank(s[col(c)+str(r)]) for r in range(start,end+1) if s.get(col(c)+str(r))]
             groups=defaultdict(list)
             for r in valid:

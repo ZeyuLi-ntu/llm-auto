@@ -6,7 +6,7 @@ class HlfEightMonthTests(unittest.TestCase):
         r=dict(bank='HLF',product_id='hlf-branch-promo',currency='SGD',rate_type='promo',tenor_value=8,tenor_unit='M')
         self.assertEqual(display_tenor(r,{}),'9M')
         self.assertEqual(r['tenor_value'],8)
-        self.assertIsNone(display_tenor(dict(r,bank='SBI'),{}))
+        self.assertEqual(display_tenor(dict(r,bank='SBI'),{}),'9M')
         self.assertEqual(display_tenor(dict(r,product_id='hlf-digital-promo',tenor_value=9),{}),'9M')
 
     def test_published_promotion_not_deferred(self):

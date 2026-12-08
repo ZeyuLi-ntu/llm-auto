@@ -1,4 +1,5 @@
 """OCBC live board tables, linked terms and placement minima; original pixels."""
+from market_rates.network_retry import goto as network_goto
 from market_rates.runtime import bank_links
 from market_rates.browser_wait import PAGE_LOAD_TIMEOUT_MS, CONTENT_TIMEOUT_MS, SCREENSHOT_TIMEOUT_MS, PAGE_SETTLE_MS, SCROLL_SETTLE_MS
 import argparse, hashlib, re
@@ -9,8 +10,10 @@ from market_rates.common import save, digest
 from market_rates.link_registry import bank_link,named_url
 from market_rates.pipeline import evidence_index
 from scripts.capture_board_wave import PHYSICAL, shot
+from market_rates.semantic_tables import locate
 
 REQUIRED = {'SGD', 'USD', 'AUD', 'NZD', 'CAD', 'HKD', 'EUR', 'GBP'}
+ONLINE_TERMS = re.compile(r'^Rates are only available from Mondays to Fridays.*online placements only',re.I|re.S)
 
 
 def capture(out, links):
@@ -27,10 +30,17 @@ def capture(out, links):
         return t['id']
 
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True, args=['--disable-http2'])
-        ctx = browser.new_context(viewport={'width':1800, 'height':1600}, device_scale_factor=2, locale='en-SG')
+        # OCBC's cross-origin rates API rejects the bundled headless browser's
+        # preflight, while installed Chrome succeeds with its ordinary UA.
+        # Keep the unavailable-source branch below for genuine API outages.
+        try:browser = pw.chromium.launch(channel='chrome',headless=True)
+        except Exception:browser = pw.chromium.launch(headless=True)
+        probe=browser.new_page()
+        user_agent=probe.evaluate('navigator.userAgent').replace('HeadlessChrome/','Chrome/')
+        probe.close()
+        ctx = browser.new_context(viewport={'width':1800, 'height':1600}, device_scale_factor=2, locale='en-SG',user_agent=user_agent)
         def open_page(name, url):
-            p = ctx.new_page(); response = p.goto(url, wait_until='domcontentloaded', timeout=PAGE_LOAD_TIMEOUT_MS)
+            p = ctx.new_page(); response = network_goto(p,url, wait_until='domcontentloaded', timeout=PAGE_LOAD_TIMEOUT_MS)
             if not response or response.status!=200: raise ValueError('OCBC source unavailable: '+url)
             p.wait_for_timeout(PAGE_SETTLE_MS)
             record = dict(id=prefix+name, bank='OCBC', currency='multi', rate_type='board', url=p.url,
@@ -48,7 +58,8 @@ def capture(out, links):
             record['images']=list(dict.fromkeys(record['images']))
             pages.append(record); p.close()
         def metadata(p, record, name, locator):
-            locator = locator.filter(visible=True).first
+            locator = locator.filter(visible=True)
+            if locator.count()!=1:raise ValueError('OCBC 内容定位不唯一：'+name)
             text = locator.inner_text().strip()
             return add_task(record,name,text,[],'text'), dict(page_id=record['id'],quote=text,locator=name)
         def table_tasks(p, record, name, table):
@@ -74,44 +85,56 @@ def capture(out, links):
             if '365-day or a 360-day basis' not in basis_evidence['quote']:raise ValueError('OCBC governing interest basis changed')
             finish(p,terms,p.locator('p').filter(has_text=re.compile(r'^5\.1 Where applicable')))
 
-            p, record=open_page('sgd',sgd['url']); p.locator('table').first.wait_for(state='visible',timeout=CONTENT_TIMEOUT_MS)
+            p, record=open_page('sgd',sgd['url'])
             p.wait_for_function("()=>[...document.querySelectorAll('table')].some(t=>t.innerText.includes('S$5,000')&&t.innerText.includes('0.'))",timeout=CONTENT_TIMEOUT_MS)
-            table=p.locator('table').first; rows, ids=table_tasks(p,record,'sgd-table',table)
+            table,_=locate(p,None,'OCBC-SGD-board',0,compare=False); rows, ids=table_tasks(p,record,'sgd-table',table)
             foot_task, foot_evidence=metadata(p,record,'sgd-renewal',p.locator('p').filter(has_text=re.compile(r'^\*Please note that new placements')))
             sections.append(dict(id=prefix+'sgd',bank='OCBC',currency='SGD',product_id='ocbc-sgd-board',layout='ocbc-sgd',rows=rows,
                 task_ids=ids+[basis_task,foot_task],page_id=record['id'],rate_basis='annual_nominal',basis_evidence=[basis_evidence,foot_evidence]))
             finish(p,record); print('OCBC SGD captured',flush=True)
 
             p, record=open_page('fx',fx['url'])
-            p.wait_for_function("()=>document.querySelectorAll('.foreign-currency table').length>=8 && [...document.querySelectorAll('.foreign-currency table')].every(t=>t.rows.length>=6)",timeout=CONTENT_TIMEOUT_MS)
-            date_task,date_evidence=metadata(p,record,'fx-as-of',p.get_by_text(re.compile(r'^Daily prices as at')).filter(visible=True))
-            m=re.search(r'\d{1,2} [A-Za-z]{3} \d{4}',date_evidence['quote'])
-            if not m: raise ValueError('OCBC quote date missing')
-            asof=datetime.strptime(m[0],'%d %b %Y').date().isoformat()
-            unit_task,unit_evidence=metadata(p,record,'fx-annual',p.get_by_text(re.compile(r'^Rates quoted are on per annum basis')))
-            channel_task,channel_evidence=metadata(p,record,'fx-online',p.get_by_text(re.compile(r'^Rates are only available from Mondays to Fridays',re.I)))
-            published = set()
-            for container in p.locator('.foreign-currency').all():
-                heading=container.locator('h5').first
-                label=heading.inner_text().strip(); cur=label.split(' - ',1)[0]
-                published.add(cur)
-                if cur not in REQUIRED-{'SGD'}:continue
-                head_task,head_evidence=metadata(p,record,'fx-'+cur+'-currency',heading)
-                rows,ids=table_tasks(p,record,'fx-'+cur,container.locator('table'))
-                sections.append(dict(id=prefix+cur,bank='OCBC',currency=cur,product_id='ocbc-fx-online-board',layout='ocbc-fx',rows=rows,
-                    task_ids=ids+[head_task,date_task,unit_task,channel_task,minimum_task],page_id=record['id'],rate_basis='annual_nominal',
-                    valid_from=asof,minimum='50000' if cur=='HKD' else '5000',basis_evidence=[minimum_evidence,head_evidence,date_evidence,unit_evidence,channel_evidence]))
-                print('OCBC',cur,'captured',flush=True)
-            finish(p,record)
-            captured = {s['currency'] for s in sections}
-            expected = {'SGD'} | (published & REQUIRED)
-            if captured != expected or len(sections) != len(expected):
-                raise ValueError('OCBC published currencies incomplete')
-            for cur in sorted(REQUIRED - captured):
-                coverage.append(dict(bank='OCBC',currency=cur,product_id='ocbc-fx-online-board',
-                    reason=f'官网完整页面 {asof} 未列出此币种；本轮未取得报价，未补造数值',
-                    numeric_insertion=False,source=record['url'],source_date=asof,
-                    published_currencies=sorted(published)))
+            p.wait_for_function("()=>{const t=[...document.querySelectorAll('.foreign-currency table')];return (t.length>0&&t.every(x=>x.rows.length>=6))||document.body.innerText.includes(\"We can't seem to load the rates right now\")}",timeout=CONTENT_TIMEOUT_MS)
+            unavailable="We can't seem to load the rates right now" in p.locator('body').inner_text()
+            if unavailable:
+                record['source_status']='dynamic_rates_unavailable'
+                finish(p,record)
+                for cur in sorted(REQUIRED-{'SGD'}):
+                    coverage.append(dict(bank='OCBC',currency=cur,product_id='ocbc-fx-online-board',
+                        reason='官网动态利率组件显示无法载入；本轮未取得报价，未补造数值',
+                        numeric_insertion=False,source=record['url'],checked_at=stamp,
+                        evidence_page=record['id'],published_currencies=[]))
+                print('OCBC foreign-currency widget unavailable; saved source status',flush=True)
+            else:
+                date_task,date_evidence=metadata(p,record,'fx-as-of',p.get_by_text(re.compile(r'^Daily prices as at')).filter(visible=True))
+                m=re.search(r'\d{1,2} [A-Za-z]{3} \d{4}',date_evidence['quote'])
+                if not m: raise ValueError('OCBC quote date missing')
+                asof=datetime.strptime(m[0],'%d %b %Y').date().isoformat()
+                unit_task,unit_evidence=metadata(p,record,'fx-annual',p.get_by_text(re.compile(r'^Rates quoted are on per annum basis')))
+                channel_task,channel_evidence=metadata(p,record,'fx-online',p.get_by_text(ONLINE_TERMS))
+                published = set()
+                for container in p.locator('.foreign-currency').all():
+                    heading=container.locator('h5').filter(visible=True)
+                    if heading.count()!=1:raise ValueError('OCBC 币种标题缺失或重复')
+                    label=heading.inner_text().strip(); cur=label.split(' - ',1)[0]
+                    published.add(cur)
+                    if cur not in REQUIRED-{'SGD'}:continue
+                    head_task,head_evidence=metadata(p,record,'fx-'+cur+'-currency',heading)
+                    rows,ids=table_tasks(p,record,'fx-'+cur,container.locator('table'))
+                    sections.append(dict(id=prefix+cur,bank='OCBC',currency=cur,product_id='ocbc-fx-online-board',layout='ocbc-fx',rows=rows,
+                        task_ids=ids+[head_task,date_task,unit_task,channel_task,minimum_task],page_id=record['id'],rate_basis='annual_nominal',
+                        valid_from=asof,minimum='50000' if cur=='HKD' else '5000',basis_evidence=[minimum_evidence,head_evidence,date_evidence,unit_evidence,channel_evidence]))
+                    print('OCBC',cur,'captured',flush=True)
+                finish(p,record)
+                captured = {s['currency'] for s in sections}
+                expected = {'SGD'} | (published & REQUIRED)
+                if captured != expected or len(sections) != len(expected):
+                    raise ValueError('OCBC published currencies incomplete')
+                for cur in sorted(REQUIRED - captured):
+                    coverage.append(dict(bank='OCBC',currency=cur,product_id='ocbc-fx-online-board',
+                        reason=f'官网完整页面 {asof} 未列出此币种；本轮未取得报价，未补造数值',
+                        numeric_insertion=False,source=record['url'],source_date=asof,
+                        published_currencies=sorted(published)))
         finally:browser.close()
     run=dict(id=out.name,as_of=today,bank_dates={'OCBC':today},pages=pages,sections=sections,tasks=tasks,
              errors=[],coverage=coverage,evidence_hash=digest(pages),task_hash=digest(tasks),demo=False,registered_links=registered)

@@ -1,4 +1,5 @@
 """Local browser capture of selected HLB/SBI board tables and eligibility."""
+from market_rates.network_retry import goto as network_goto
 from market_rates.runtime import bank_links
 from market_rates.browser_wait import PAGE_LOAD_TIMEOUT_MS, CONTENT_TIMEOUT_MS, SCREENSHOT_TIMEOUT_MS, PAGE_SETTLE_MS, SCROLL_SETTLE_MS
 from datetime import datetime,timezone,timedelta
@@ -28,7 +29,7 @@ def main():
                 if route.request.is_navigation_request() and urlsplit(route.request.url).hostname!=domain:route.abort()
                 else:route.continue_()
             page.route('**/*',guard)
-            response=page.goto(url,wait_until='domcontentloaded',timeout=PAGE_LOAD_TIMEOUT_MS);page.wait_for_timeout(PAGE_SETTLE_MS)
+            response=network_goto(page,url,wait_until='domcontentloaded',timeout=PAGE_LOAD_TIMEOUT_MS);page.wait_for_timeout(PAGE_SETTLE_MS)
             if not response or response.status>=400:raise ValueError('Official page unavailable: '+url)
             text=page.locator('body').inner_text()
             if any(s in text.lower() for s in ['access denied','verify you are human','captcha']):raise ValueError('Blocked official page')

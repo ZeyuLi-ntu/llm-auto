@@ -208,6 +208,8 @@ class Quote:
     @property
     def amount(self):
         if numeric(self.minimum) and numeric(self.maximum):
+            if self.bank in ('SingFinance','HLF'):
+                return f'S$≥{money(self.minimum)} 且 <{money(self.maximum)}'
             return f'S${money(self.minimum)}–{money(self.maximum)}'
         if numeric(self.minimum):
             return f'S$≥{money(self.minimum)}'
@@ -220,9 +222,19 @@ class Quote:
         return self.caption_for(show_audience=False)
 
     def caption_for(self, *, show_audience):
+        actual_label=tenor_in_chinese(self.actual)
+        group_label=tenor_in_chinese(self.tenor)
+        tenor_note=(f'实际{actual_label}（列在{group_label}组比较，非{group_label}报价）'
+                    if self.actual!=self.tenor else '')
         return ' '.join(filter(None, (f'{self.rate*100:.2f}%',
+            tenor_note,
             audience_label(self.audience) if show_audience else '',
             channel_label(self.channel), self.amount)))
+
+
+def tenor_in_chinese(value):
+    match=re.fullmatch(r'(\d+)([MD])',text(value),re.I)
+    return f'{match[1]}{"个月" if match[2].upper()=="M" else "天"}' if match else text(value)
 
 
 def audience_label(audience):
@@ -263,7 +275,7 @@ def row_contexts(sheet, bankcol):
                 if chinese in label and ('利率' in label or '存款' in label):
                     currency = code
             # Legacy CNY sheets contain the literal typo "3 monthR"/"6 monthR".
-            tenor = re.fullmatch(r'(?:Tenor:\s*)?(\d+)\s*(Months?|Days?)[Rr]?',label,re.I)
+            tenor = re.fullmatch(r'(?:(?:Tenor|TDnor):\s*)?(\d+)\s*(Months?|Days?)[Rr]?',label,re.I)
             if tenor:
                 section = tenor[1]+('D' if tenor[2].lower().startswith('day') else 'M')
                 bank = None
@@ -315,7 +327,7 @@ def sgd_quotes(book, as_of, issues=None):
             continue
         bank = bank_name(text(sheet.value(r,1)))
         actual = text(sheet.value(r,3)).upper()
-        tenor = display.get(r, '9M' if bank=='HLF' and actual=='8M' else actual)
+        tenor = display.get(r, '9M' if actual=='8M' else actual)
         raw_notes = condition_source.for_row(r)
         summary, unresolved = summarize_sgd_conditions(raw_notes, text(sheet.value(r,4)))
         notes = compact_notes(summary)
@@ -336,7 +348,8 @@ def sgd_quotes(book, as_of, issues=None):
         if end and end < as_of:
             notes = compact_notes(notes+f'；最新公开参考，公告已截止（{end.isoformat()}）')
         if actual != tenor:
-            notes = compact_notes(f'实际{actual}，归入{tenor}组；'+notes)
+            actual_label,group_label=tenor_in_chinese(actual),tenor_in_chinese(tenor)
+            notes = compact_notes(f'实际{actual_label}；列在{group_label}组比较，非{group_label}报价；'+notes)
         audience=text(sheet.value(r,4))
         if customer_is_personal(audience) and 'For Personal Banking customers' in notes:
             # This source enumerates alternative eligible customer classes.
@@ -618,9 +631,19 @@ def finish_history_headers(sheet, ref, styles, bankcol, current, delta):
         merges.set('count',str(len(merges)))
         sheet.height(r,25 if r==1 else 22)
     for r in headers:
+        # A historic column can carry a different date number format from
+        # its neighbours even when every header contains a proper Excel date.
+        for c in range(current,delta):
+            if parse_date(sheet.value(r,c)):
+                cell=sheet.cell(r,c)
+                cell.set('s',str(styles.customize(int(cell.get('s','0')),format_code='yyyy-mm-dd')))
         sheet.height(r,21)
         if sheet.name=='SGD促销':
             headerrow=r+1
+            # Some supplied workbooks put the first bank directly below the
+            # date header. Never replace its rate and delta with captions.
+            if headerrow in row_contexts(sheet,bankcol)[0]:
+                continue
             unmerge_written_cells(sheet,[headerrow],[current,current+1,delta,delta+1,delta+2])
             headstyle=styles.customize(source_style(styles,ref,4,2),wrap=True,alignment='center')
             for c,label in [(current,'Personal 最高值'),(current+1,'原表最高值'),
@@ -715,9 +738,10 @@ def format_sgd(sheet, ref, styles, quotes, audit):
     for r in headers:
         sheet.put(r,3,sheet.value(r,3),source_style(styles,ref,refheaders[0],3))
         sheet.put(r,4,sheet.value(r,4),source_style(styles,ref,refheaders[0],3))
-        sheet.put(r+1,delta,'当日最高报价变动')
-        sheet.put(r+1,delta+1,'金额门槛')
-        sheet.put(r+1,delta+2,'备注')
+        if r+1 not in contexts:
+            sheet.put(r+1,delta,'当日最高报价变动')
+            sheet.put(r+1,delta+1,'金额门槛')
+            sheet.put(r+1,delta+2,'备注')
     for r in range(1,sheet.maxrow+1):
         if r not in contexts:
             sheet.height(r,21 if re.fullmatch(r'\d+ Months?',text(sheet.value(r,1))) or r==1 else 16.5)
@@ -740,6 +764,116 @@ def amount_key(label,bank):
     audience='premier' if re.search('premier',text(label),re.I) else 'preferred' if re.search('preferred',text(label),re.I) else 'personal'
     currency=unit[0].replace('CNH','CNY').replace('RMB','CNY') if unit else 'USD' if 'US$' in cleaned else 'SGD' if 'S$' in cleaned else 'CNY' if 'R$' in cleaned else ''
     return (currency,amount_identity(cleaned),audience)
+
+
+def scb_customer_class(label, note):
+    """Use explicit eligibility evidence, never a row's position in a bank block."""
+    value=(text(label)+'；'+text(note)).casefold()
+    if re.search(r'priority private banking|/\s*private\b|\bprivate\b',value):
+        return 'Priority Private Banking'
+    if re.search(r'priority banking|/\s*premier\b|\bpremier\b|\bpriority\b',value):
+        return 'Priority Banking'
+    if re.search(r'personal banking|/\s*personal\b|\bpersonal\b',value):
+        return 'Personal Banking'
+    return None
+
+
+def citi_personal_product(label, note):
+    """Classify the two public Citi Personal offers by their actual terms."""
+    label,note=text(label).casefold(),text(note).casefold()
+    heading=label.split('\n',1)[0]
+    if re.search(r'citigold/private|/\s*private\b|/\s*premier\b',heading):
+        return None
+    if ('换汇定存促销' in label or '必须从另一币种换汇' in note or '先做兑换' in note):
+        return 'conversion'
+    if '新资金定存促销' in label or ('须带入新资金' in note and '现有citi客户' in note):
+        return 'fresh-funds'
+    return None
+
+
+def citi_product_identity(label, note):
+    """Match an old Citi amount-only row to a captioned row by actual terms."""
+    label,note=text(label),compact_notes(note)
+    if ('换汇定存促销' in label or
+            ('Treasury Sales Officer' in note and '必须从另一币种换汇' in note)):
+        kind='换汇定存促销'
+    elif '新资金定存促销' in label or '须带入新资金' in note:
+        kind='新资金定存促销'
+    else:
+        return None
+    # This legacy process reminder repeats the explicit FX-conversion term;
+    # a distinct channel or eligibility clause is never discarded.
+    if kind=='换汇定存促销':
+        note='；'.join(part for part in note.split('；') if part!='先做兑换')
+    return kind,note.casefold()
+
+
+def unaligned_citi_history(sheet, contexts, current, delta):
+    """Detect a current/prior pair stranded on separate compatible rows."""
+    groups=defaultdict(list)
+    for r,context in contexts.items():
+        if context[2]!='CITI' or '促销' not in sheet.name:
+            continue
+        label=sheet.value(r,current-1)
+        product=citi_product_identity(label,sheet.value(r,delta+1))
+        amount=amount_key(label,'CITI')
+        if product and amount[1] is not None:
+            groups[context,amount,product].append(r)
+    stranded=[]
+    for rows in groups.values():
+        for new in rows:
+            if not numeric(sheet.value(new,current)) or numeric(sheet.value(new,current+1)):
+                continue
+            for old in rows:
+                if old==new or not numeric(sheet.value(old,current+1)) or numeric(sheet.value(old,current)):
+                    continue
+                if any(numeric(sheet.value(new,c)) and numeric(sheet.value(old,c)) and
+                       sheet.value(new,c)!=sheet.value(old,c) for c in range(current,delta)):
+                    continue
+                stranded.append((new,old))
+    return stranded
+
+
+OCBC_USD_BANDS = {
+    '$49,999':'USD 5,000–49,999',
+    'USD ≥5,000 且≤49,999':'USD 5,000–49,999',
+    '$50,000 - $99,999':'USD 50,000–99,999',
+    '$100,000 - $249,999':'USD 100,000–249,999',
+    '$250,000 - $499,999':'USD 250,000–499,999',
+    '$500,000':'USD ≥500,000',
+}
+
+
+def ocbc_verified_low_rows(sheet, contexts, current, delta, audit):
+    """Identify old and current low tiers only within the same OCBC tenor."""
+    by_section=defaultdict(list)
+    for r,context in contexts.items():
+        if context[2]=='OCBC' and sheet.name=='USD挂牌':
+            by_section[context].append(r)
+    verified=set()
+    for context,rows in by_section.items():
+        old=[r for r in rows if text(sheet.value(r,current-1))=='$49,999']
+        new=[r for r in rows if text(sheet.value(r,current-1))=='USD ≥5,000 且≤49,999']
+        if len(old)!=1 or len(new)!=1:
+            continue
+        pair=(old[0],new[0])
+        other={text(sheet.value(r,current-1)) for r in rows if r not in pair}
+        expected={'$50,000 - $99,999','$100,000 - $249,999',
+                  '$250,000 - $499,999','$500,000'}
+        note=text(sheet.value(new[0],delta+1))
+        if not expected <= other or '网上外币定存挂牌' not in note:
+            audit['unresolved_history_alignment'].append({'sheet':sheet.name,'rows':list(pair),
+                'reason':'OCBC 最低档产品或金额条件未确认一致，历史未合并'})
+            continue
+        conflicts=[c for c in range(current,delta) if len({sheet.value(r,c) for r in pair if numeric(sheet.value(r,c))})>1]
+        if conflicts:
+            audit['retained_amount_conflicts'].append({'sheet':sheet.name,'rows':list(pair),'columns':conflicts,
+                                                       'reason':'OCBC 最低档历史报价冲突，未自动合并'})
+            audit['unresolved_history_alignment'].append({'sheet':sheet.name,'rows':list(pair),
+                'reason':'OCBC 最低档历史报价冲突，历史未合并'})
+            continue
+        verified.update(pair)
+    return verified
 
 
 def amount_interval(label):
@@ -838,6 +972,8 @@ def match_previous(label,bank,rows,currency=None):
 
 def format_history(sheet,ref,styles,audit):
     bankcol,current=GRID[sheet.name]
+    audit.setdefault('unresolved_history_alignment',[])
+    audit.setdefault('citi_personal_rows',[])
     contexts,headers,_=row_contexts(sheet,bankcol)
     delta=first_delta(sheet)
     note_col=delta+1
@@ -849,32 +985,120 @@ def format_history(sheet,ref,styles,audit):
     notes_style=styles.customize(amount_style,wrap=True)
     collapsed=[]
     by_identity=defaultdict(list)
+    ocbc_low=ocbc_verified_low_rows(sheet,contexts,current,delta,audit)
+    unresolved_rows={r:item['reason'] for item in audit['unresolved_history_alignment']
+                     if item['sheet']==sheet.name for r in item['rows']}
+    scb_candidates=defaultdict(list)
+    citi_rows=defaultdict(list)
+    citi_candidates=defaultdict(lambda:defaultdict(list))
     for r,context in contexts.items():
         bank=context[2]
         original=sheet.value(r,current-1)
+        identity_amount=original
         cleaned=clean_amount(original)
+        if sheet.name=='USD挂牌' and bank=='OCBC':
+            if r in ocbc_low:
+                identity_amount='USD 5,000–49,999'
+                cleaned=OCBC_USD_BANDS[text(original)]
+            elif text(original) in OCBC_USD_BANDS and text(original)!='$49,999':
+                cleaned=OCBC_USD_BANDS[text(original)]
         priorvalue=sheet.value(r,current+1)
         rowref=refgroups.get(context,[base_row])[0]
         rate_style=styles.customize(source_style(styles,ref,rowref,current),wrap=False,alignment='right')
         sheet.put(r,current,sheet.value(r,current),rate_style)
         sheet.put(r,current+1,priorvalue,rate_style)
-        sheet.put(r,current-1,cleaned,amount_style)
         note=eligibility_from_amount(original) if text(original)!=cleaned else ''
         existing=compact_notes(sheet.value(r,note_col))
         note=compact_notes(note+'；'+existing)
+        audience=scb_customer_class(original,note) if sheet.name=='USD促销' and bank=='SCB' else None
+        if sheet.name=='USD促销' and bank=='SCB':
+            if cleaned=='-':cleaned='金额未列明'
+            elif cleaned=='USD 25K)':cleaned='USD 25K（原表界限待核）'
+            elif cleaned=='25k以上':cleaned='USD ≥25,000'
+            cleaned+='\n'+(audience or '客户类别未注明')
+            if audience is None:
+                reason='SCB 原表未注明客户类别，未与其他客群合并'
+                unresolved_rows[r]=reason
+                audit['unresolved_history_alignment'].append({'sheet':sheet.name,'rows':[r],'reason':reason})
+        sheet.put(r,current-1,cleaned,amount_style)
         # Remove the repeated pure amount segment; eligibility stays in notes.
         note='；'.join(p for p in note.split('；') if p and p!=cleaned)
+        if r in unresolved_rows:
+            note=compact_notes(note+'；'+unresolved_rows[r])
         sheet.put(r,note_col,note,notes_style)
+        if bank=='CITI' and '促销' in sheet.name:
+            citi_rows[context].append((r,citi_personal_product(original,note),
+                                       bool(re.search(r'/\s*personal\b',text(original),re.I))))
         if sheet.value(r,bankcol) is not None:
             sheet.put(r,bankcol,sheet.value(r,bankcol),source_style(styles,ref,rowref,bankcol))
         base=float(ref.rows.get(rowref,{}).get('ht','15'))
         amount_width=float(width_map(ref).get(current-1,{}).get('width','30'))
         sheet.height(r,fitted_height([cleaned,note],[amount_width,70],base))
-        identity=(context,amount_key(original,bank),product_signature(original))
-        if identity[1][1] is not None:
+        key=amount_key(identity_amount,bank)
+        if sheet.name=='USD促销' and bank=='SCB':
+            # The visible amount alone is not a product identity: Personal,
+            # Priority and Priority Private have distinct simultaneous rates.
+            key=(key[0],key[1],audience or f'unknown-row-{r}')
+            signature=note if audience else f'unknown-row-{r}'
+            if audience and key[1] is not None:
+                scb_candidates[context,key[0],key[1],audience].append((r,signature))
+        elif bank=='CITI' and '促销' in sheet.name:
+            signature=citi_product_identity(original,note)
+            if signature and key[1] is not None:
+                citi_candidates[context,key[0],key[1],signature[0]][signature[1]].append(r)
+            else:
+                signature=product_signature(original)
+        else:
+            signature=product_signature(original)
+        identity=(context,key,signature)
+        if bank!='CITI' and identity[1][1] is not None:
             by_identity[identity].append(r)
-        if numeric(sheet.value(r,current)) and not numeric(priorvalue):
-            audit['missing_previous'].append({'sheet':sheet.name,'row':r,'bank':bank,'amount':cleaned,'tenor':context[1]})
+    for context,items in citi_rows.items():
+        confirmed=[(r,product) for r,product,explicit in items
+                   if explicit and product and numeric(sheet.value(r,current))]
+        if not confirmed:
+            audit['unresolved_history_alignment'].append({'sheet':sheet.name,
+                'rows':[r for r,_,_ in items],'reason':'Citi 无本期可核实的 Personal 产品，未汇总'})
+            continue
+        products={product for _,product in confirmed}
+        selected=max(confirmed,key=lambda item:sheet.value(item[0],current))[0]
+        eligible=[r for r,product,_ in items if product in products]
+        all_rows=[r for r,_,_ in items]
+        anchor=all_rows[0]
+        label=sheet.value(selected,current-1)
+        note=compact_notes(text(sheet.value(selected,note_col))+'；仅展示 Personal 最高报价')
+        sheet.put(anchor,current-1,label,amount_style)
+        sheet.put(anchor,note_col,note,notes_style)
+        for c in range(current,delta):
+            rates=[sheet.value(r,c) for r in eligible if numeric(sheet.value(r,c))]
+            sheet.put(anchor,c,max(rates) if rates else '-')
+        sheet.height(anchor,fitted_height([label,note],[amount_width,70],float(sheet.rows[anchor].get('ht','15'))))
+        if len(all_rows)>1:
+            for r in all_rows[1:]:
+                for rr,c in list(sheet.cells):
+                    if rr==r:sheet.put(r,c,None)
+            collapsed.append(all_rows)
+        audit['citi_personal_rows'].append({'sheet':sheet.name,'tenor':context[1],
+            'rows':all_rows,'included':eligible,'excluded':[r for r in all_rows if r not in eligible],
+            'selected_current':selected})
+    for rows in scb_candidates.values():
+        if len(rows)>1 and len({signature for _,signature in rows})>1:
+            affected=[r for r,_ in rows]
+            reason='SCB 产品或资格条件不一致，历史未合并'
+            audit['unresolved_history_alignment'].append({'sheet':sheet.name,'rows':affected,'reason':reason})
+            for r in affected:
+                sheet.put(r,note_col,compact_notes(text(sheet.value(r,note_col))+'；'+reason),notes_style)
+    for signatures in citi_candidates.values():
+        if len(signatures)<2:
+            continue
+        majority=max(signatures.values(),key=len)
+        affected=[r for rows in signatures.values() if rows is not majority for r in rows]
+        if not affected:
+            continue
+        reason='Citi 旧记录的产品或渠道条件不一致，未与本期合并'
+        audit['unresolved_history_alignment'].append({'sheet':sheet.name,'rows':affected,'reason':reason})
+        for r in affected:
+            sheet.put(r,note_col,compact_notes(text(sheet.value(r,note_col))+'；'+reason),notes_style)
     for identity,rows in by_identity.items():
         if len(rows)<2:
             continue
@@ -882,7 +1106,12 @@ def format_history(sheet,ref,styles,audit):
         # Never discard differing data from two amount/product histories.
         conflict=any(len({sheet.value(r,c) for r in rows if numeric(sheet.value(r,c))})>1 for c in range(current,delta))
         if conflict:
-            audit['retained_amount_conflicts'].append({'sheet':sheet.name,'rows':rows,'amount':sheet.value(first,current-1)})
+            reason='同一条件的历史利率存在冲突，未合并'
+            audit['retained_amount_conflicts'].append({'sheet':sheet.name,'rows':rows,'amount':sheet.value(first,current-1),
+                                                       'reason':reason})
+            audit['unresolved_history_alignment'].append({'sheet':sheet.name,'rows':rows,'reason':reason})
+            for r in rows:
+                sheet.put(r,note_col,compact_notes(text(sheet.value(r,note_col))+'；'+reason),notes_style)
             continue
         for c in range(current,delta):
             values=[sheet.value(r,c) for r in rows if numeric(sheet.value(r,c))]
@@ -897,6 +1126,11 @@ def format_history(sheet,ref,styles,audit):
                 if rr==r:
                     sheet.put(r,c,None)
         collapsed.append(rows)
+        if ((sheet.name=='USD促销' and identity[0][2]=='SCB') or
+                (sheet.name=='USD挂牌' and identity[0][2]=='OCBC') or
+                (identity[0][2]=='CITI' and '促销' in sheet.name)):
+            audit['history_alignments'].append({'sheet':sheet.name,'rows':rows,'bank':identity[0][2],
+                                                'tenor':identity[0][1],'label':sheet.value(first,current-1)})
     for r in headers:
         sheet.put(r,current+1,sheet.value(r,current+1),source_style(styles,ref,refheaders[0],current))
         sheet.put(r,note_col,'备注',source_style(styles,ref,refheaders[0],current-1))
@@ -908,6 +1142,13 @@ def format_history(sheet,ref,styles,audit):
             sheet.height(r,24.75 if r==1 else 15)
     mapping=collapse_rows(sheet,collapsed,audit)
     current_rows=sorted({mapping[r] for r in contexts})
+    final_contexts,_,_=row_contexts(sheet,bankcol)
+    for r in current_rows:
+        now,previous=sheet.value(r,current),sheet.value(r,current+1)
+        if numeric(now) and not numeric(previous):
+            context=final_contexts[r]
+            audit['missing_previous'].append({'sheet':sheet.name,'row':r,'bank':context[2],
+                                              'amount':sheet.value(r,current-1),'tenor':context[1]})
     unmerge_written_cells(sheet,current_rows,[current-1,current,current+1,delta,note_col])
     apply_delta(sheet,current_rows,current,delta,styles,source_style(styles,ref,base_row,current))
     copy_layout(sheet,ref,styles,current,delta)
@@ -1393,7 +1634,9 @@ def format_report(input_path,template_path,output_path=None,*,previous_path=None
         'as_of':as_of.isoformat(),'previous_date':next(iter(previous_dates)) if len(previous_dates)==1 else None,
         'output':str(output) if output else None,
         'dry_run':dry_run,'formulas_frozen':0,'legacy_errors':[],'rows_removed':{},'sgd_winners':[],
-        'historical_consolidations':[],'historical_text_rates':[],'missing_previous':[],'retained_amount_conflicts':[],
+        'historical_consolidations':[],'history_alignments':[],'unresolved_history_alignment':[],
+        'citi_personal_rows':[],
+        'historical_text_rates':[],'missing_previous':[],'retained_amount_conflicts':[],
         'source_note_issues':source_note_issues,
         'policy':{'sgd_main_and_summary':'Personal maximum only; no Premier/Preferred fallback',
                   'hlf_8m':'include in 9M maximum with actual 8M note','delta':'existing latest column minus adjacent original date column; no external history lookup',

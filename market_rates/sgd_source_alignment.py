@@ -6,6 +6,55 @@ from decimal import Decimal
 def align_tables(offers,terms,pages,lane):
     if lane!='llm':raise ValueError('Only the text LLM lane is supported')
     changes=[]
+    hlf_units=[u for p in pages if p.get('bank')=='HLF' for u in p.get('units',[]) if u['kind']=='rates']
+    if hlf_units:
+        required={'hlf-branch-promo':1,'hlf-counter-promo':6,'hlf-digital-promo':6}
+        if {u['product_ids'][0] for u in hlf_units}!=set(required) or len(hlf_units)!=3:
+            raise ValueError('HLF special, branch and online source sections must all be captured')
+        for product,count in required.items():
+            actual=[r for r in offers if r['product_id']==product]
+            if len(actual)!=count:
+                raise ValueError('HLF source table coverage mismatch: '+product)
+            if product!='hlf-branch-promo' and {(r['tenor_value'],r['amount_min']) for r in actual} != (
+                {(t,a) for t in (6,9,12) for a in (('20000','100000') if product=='hlf-counter-promo' else ('5000','20000'))}):
+                raise ValueError('HLF tenor/amount grid mismatch: '+product)
+            channel={'hlf-branch-promo':'branch_or_online','hlf-counter-promo':'branch','hlf-digital-promo':'online'}[product]
+            for row in actual:row['channel']=channel
+    sing_units=[(p,u) for p in pages for u in p.get('units',[])
+                if u['kind']=='rates' and u['product_ids']==['singfinance-sgd-online']]
+    sing=[r for r in offers if r['product_id']=='singfinance-sgd-online']
+    if sing_units or sing:
+        if len(sing_units)!=1 or not sing:
+            raise ValueError('SingFinance needs one complete own-source rate table')
+        page,unit=sing_units[0]
+        lines=[line.strip() for line in unit['text'].splitlines() if line.strip()]
+        rate_rows=[line for line in lines if re.match(r'^\d+\s+months?\s*\|',line,re.I)]
+        first=next((i for i,line in enumerate(lines) if line in rate_rows),len(lines))
+        amounts=re.findall(r'\$\s*([\d,]+)', ' '.join(lines[:first]))
+        if len(amounts)!=2 or not rate_rows or len(rate_rows)!=len(set(rate_rows)):
+            raise ValueError('SingFinance amount columns or tenor rows are ambiguous')
+        lows=[str(int(a.replace(',',''))) for a in amounts]
+        if int(lows[0])>=int(lows[1]):
+            raise ValueError('SingFinance deposit thresholds are not ascending')
+        rebuilt=[];seen=set()
+        for line in rate_rows:
+            match=re.fullmatch(r'(\d+)\s+months?\s*\|\s*([\d.]+)%\s*p\.?a\.?\s*\|\s*([\d.]+)%\s*p\.?a\.?',line,re.I)
+            if not match:raise ValueError('SingFinance rate row changed: '+line)
+            tenor=int(match[1])
+            if tenor in seen:raise ValueError('SingFinance repeated tenor: '+str(tenor))
+            seen.add(tenor)
+            template=next((r for r in sing if r['tenor_value']==tenor),sing[0])
+            for index,rate in enumerate(match.groups()[1:]):
+                row=deepcopy(template)
+                row.update(tenor_value=tenor,tenor_unit='M',audience='all',channel='online',
+                           amount_min=lows[index],amount_max=lows[1] if index==0 else None,
+                           min_inclusive=True,max_inclusive=False,rate_pct=str(Decimal(rate).normalize()),
+                           evidence=[dict(page_id=page['id'],quote=line,
+                                          locator='own captured SGD table / '+str(tenor)+' months / minimum $'+amounts[index])])
+                rebuilt.append(row)
+        offers[:]=[r for r in offers if r['product_id']!='singfinance-sgd-online']+rebuilt
+        changes.append(dict(bank='SingFinance',field='table_grid',before=len(sing),after=len(rebuilt),
+                            lane=lane,source='own captured two-column rate table'))
     icbc=[r for r in offers if r['bank']=='ICBC']
     if icbc:
         rebuilt=[]
@@ -35,22 +84,91 @@ def align_tables(offers,terms,pages,lane):
         if rebuilt:
             changes.append(dict(bank='ICBC',field='table_grid',before=len(icbc),after=len(rebuilt),lane=lane,source='own text or screenshot transcript'))
             offers[:]=[r for r in offers if r['bank']!='ICBC']+rebuilt
+    uob=[r for r in offers if r['product_id']=='uob-sgd-promo']
+    uob_units=[(p,u) for p in pages for u in p.get('units',[])
+               if u['kind']=='rates' and u['product_ids']==['uob-sgd-promo']]
+    if uob_units and uob:
+        if len(uob_units)!=1:raise ValueError('UOB needs one unambiguous promotion table')
+        page,unit=uob_units[0]
+        tenors=[int(t) for t in re.findall(r'\b(\d+)-month\b',unit['text'],re.I)]
+        if not tenors or len(tenors)!=len(set(tenors)):
+            raise ValueError('UOB promotion tenor rows are ambiguous')
+        pdfs=[p for p in pages if p.get('bank')=='UOB' and p.get('url','').lower().endswith('.pdf')]
+        grid={}
+        for pdf in pdfs:
+            text=re.sub(r'\s+',' ',pdf['text'])
+            m=re.search(r'[“"]?(\d+)-Month Promotional Rate[”"]? refers to the promotional interest rate of ([\d.]+)%\s*p\.a\.',text,re.I)
+            floor=re.search(r'a minimum sum of\s*SGD([\d,]+)',text,re.I)
+            if not m or not floor:raise ValueError('UOB own promotion terms lack rate or minimum: '+pdf['url'])
+            tenor=int(m[1])
+            if tenor in grid or not pdf['url'].lower().endswith('/'+str(tenor)+'-months-sgfd-tnc-cmpg.pdf'):
+                raise ValueError('UOB promotion PDF tenor is ambiguous')
+            grid[tenor]=(str(Decimal(m[2]).normalize()),floor[1].replace(',',''),m[0],pdf)
+        if set(tenors)!=set(grid):raise ValueError('UOB website tenor rows and own PDFs disagree')
+        if len(uob)!=len(tenors) or {r['tenor_value'] for r in uob}!=set(tenors):
+            if not uob[0].get('evidence') or not any(e['page_id']==page['id'] for e in uob[0]['evidence']):
+                raise ValueError('UOB source table lacks a model row from its own page')
+            rebuilt=[]
+            for tenor in tenors:
+                rate,minimum,quote,pdf=grid[tenor]
+                template=next((r for r in uob if r['tenor_value']==tenor),uob[0])
+                if template['amount_min']!=minimum:raise ValueError('UOB PDF minimum disagrees with website')
+                row=deepcopy(template)
+                row.update(tenor_value=tenor,tenor_unit='M',rate_pct=rate,
+                           evidence=[dict(page_id=pdf['id'],quote=quote,locator='own promotion terms / '+str(tenor)+' months')]+[
+                               e for e in template['evidence'] if e['page_id']==page['id']])
+                rebuilt.append(row)
+            offers[:]=[r for r in offers if r['product_id']!='uob-sgd-promo']+rebuilt
+            changes.append(dict(bank='UOB',field='table_grid',before=len(uob),after=len(rebuilt),
+                                lane=lane,source='own captured promotion PDFs and website tenor rows'))
     units=[(p,u) for p in pages for u in p.get('units',[]) if u['kind']=='rates' and u['product_ids']==['cimb-sgd-online']]
     cimb=[r for r in offers if r['product_id']=='cimb-sgd-online']
     if units or cimb:
         if len(units)!=1:raise ValueError('CIMB needs one unambiguous own-text rate table')
         page,unit=units[0];text=unit['text'];grid={}
-        headings=re.findall(r'\b(PERSONAL|PREFERRED)\s+BANKING\b',text,re.I)
-        if len(headings)!=2 or {h.lower() for h in headings}!={'personal','preferred'}:
+        headings=re.findall(r'\b(PERSONAL|PREFERRED|PRIVATE\s+WEALTH)\s+BANKING\b',text,re.I)
+        audiences=['private' if h.lower().startswith('private') else h.lower() for h in headings]
+        if (len(audiences) not in (2,3) or len(set(audiences))!=len(audiences) or
+                not {'personal','preferred'}<=set(audiences) or
+                (len(audiences)==3 and 'private' not in audiences)):
             raise ValueError('CIMB customer columns missing or ambiguous')
-        for m in re.finditer(r'(\d+)\s+Months?\s+([\d.]+)\s+([\d.]+)(?=\s|$)',text,re.I):
-            for audience,rate in zip([h.lower() for h in headings],m.groups()[1:]):
+        rate_columns=r'\s+'.join([r'([\d.]+)']*len(audiences))
+        rows=list(re.finditer(r'(\d+)\s+Months?\s+'+rate_columns+r'(?=\s|$)',text,re.I))
+        if len(rows)!=len(re.findall(r'\b\d+\s+Months?\b',text,re.I)):
+            raise ValueError('CIMB source table row structure changed')
+        for m in rows:
+            for audience,rate in zip(audiences,m.groups()[1:]):
                 key=(int(m[1]),audience)
                 if key in grid:raise ValueError('Duplicate CIMB tenor row')
                 grid[key]=(str(Decimal(rate).normalize()),m[0])
         actual=[(r['tenor_value'],r['audience']) for r in cimb]
         if not grid or set(actual)!=set(grid) or len(actual)!=len(grid):
-            raise ValueError('CIMB source table coverage mismatch: missing, extra or duplicate tenor/customer rows')
+            # The local model can confuse customer columns when the bank changes
+            # the number of tenors. Recover only from a complete, unambiguous
+            # table and a schema-complete model row for this same product.
+            minimums=re.findall(r'S\$\s*([\d,]+)\s+AND\s+ABOVE',text,re.I)
+            if (len(minimums)!=len(audiences) or len(set(minimums))!=1 or
+                    len(re.findall(r'ONLINE PROMO INTEREST RATE\s*\(%\s*P\.?A\.?\)',text,re.I))!=len(audiences) or
+                    not cimb or not all(k in cimb[0] for k in
+                        ('product_name','currency','rate_type','amount_min','amount_max',
+                         'min_inclusive','max_inclusive','amount_currency','amount_is_equivalent',
+                         'fresh_funds','conditions','rate_basis','valid_from','valid_to','availability'))):
+                raise ValueError('CIMB source table coverage mismatch: missing, extra or duplicate tenor/customer rows')
+            rebuilt=[]
+            for (tenor,audience),(rate,quote) in grid.items():
+                template=next((r for r in cimb if r['audience']==audience),cimb[0])
+                row=deepcopy(template)
+                row.update(tenor_value=tenor,tenor_unit='M',audience=audience,
+                           channel='online',amount_min=minimums[0].replace(',',''),
+                           amount_max=None,min_inclusive=True,max_inclusive=False,
+                           rate_pct=rate,
+                           evidence=[dict(page_id=page['id'],quote=quote,
+                                          locator='own captured SGD rate table / '+audience+' / '+str(tenor)+' months')]+[
+                               e for e in template['evidence'] if e['page_id']!=page['id']])
+                rebuilt.append(row)
+            offers[:]=[r for r in offers if r['product_id']!='cimb-sgd-online']+rebuilt
+            changes.append(dict(bank='CIMB',field='table_grid',before=len(cimb),after=len(rebuilt),
+                                lane=lane,source='own captured text table'))
     for row in offers:
         if row['product_id']=='cimb-sgd-online' and lane=='llm':
             key=(row['tenor_value'],row['audience'])

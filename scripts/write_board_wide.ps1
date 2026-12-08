@@ -33,7 +33,9 @@ try{
     $s.Range($s.Cells.Item(3,$bc),$s.Cells.Item([int]$m.end,$nc)).Font.Size=10
     $s.Range($s.Cells.Item(3,$ac+1),$s.Cells.Item([int]$m.end,[int]$m.last_col)).WrapText=$false
     $temp.Delete();$s.Cells.Item(1,$bc).Value2=[string]($m.currency+'挂牌 '+$p.as_of+'；银行来源日期及待核项见本期明细')
-    $dateCol=if($m.currency -eq 'SGD'){15}else{10};$s.Cells.Item(1,$dateCol).Value2=[double]([datetime]::Parse($p.as_of).ToOADate());$s.Cells.Item(1,$dateCol).NumberFormat='yyyy-mm-dd'
+    $dateCol=if($m.currency -eq 'SGD'){15}else{10}
+    $dateCell=$s.Cells.Item(1,$dateCol).MergeArea.Cells.Item(1,1)
+    $dateCell.Value2=[double]([datetime]::Parse($p.as_of).ToOADate());$dateCell.NumberFormat='yyyy-mm-dd'
     $excel.CalculateFull();foreach($g in $m.groups){$n=[int]$g.target_row;foreach($r in $g.rows){foreach($v in $r.values){TestCell $s $n ([int]$v.col) $v.expected};$n++}}
    }
    foreach($h in $p.histories){

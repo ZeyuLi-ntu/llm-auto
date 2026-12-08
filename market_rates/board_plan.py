@@ -19,7 +19,7 @@ def col(n):
     while n:n,k=divmod(n-1,26);s=chr(65+k)+s
     return s
 def tenor_label(text):
-    text=str(text).replace('Tenor:','').strip()
+    text=re.sub(r'^(?:Tenor|TDnor)\s*:\s*','',str(text).strip(),flags=re.I)
     m=re.fullmatch(r'(\d+)\s*(M|D|months?|days?)',text,re.I)
     return str(int(m[1]))+('M' if m[2].lower().startswith('m') else 'D') if m else None
 def amount(r):

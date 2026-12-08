@@ -32,6 +32,12 @@ def qualify(source,out):
     held += [dict(bank=e.get('bank','来源采集'),source=e.get('source'),reason='采集未完成；本轮不插数值：'+str(e.get('error','未知原因')),numeric_insertion=False) for e in capture_errors]
     required={t for s in sections for t in s['task_ids']}
     if not sections:raise ValueError('No complete verified section')
+    if out.resolve()==source.resolve():raise ValueError('来源与核验输出不能相同')
+    if out.exists():
+        # A process can stop during copytree or after writing only one receipt.
+        # Never treat a directory's existence as a completed qualification.
+        from market_rates.capture_recovery import archive_child
+        archive_child(out,out.parent)
     shutil.copytree(source,out);run.update(id=out.name,sections=sections,tasks=[t for t in run['tasks'] if t['id'] in required],coverage=held,errors=[],qualification_capture_errors=capture_errors,qualification_source=str(source.resolve()),partial_output_authorization='用户2026-09-28：暂保留待核，先输出已核实部分')
     run['task_hash']=digest(run['tasks']);run['non_visual_metadata']=accessibility;checks=[c for c in proof['checks'] if c['task'] in required]
     save(out/'full-attempt-checks.json',proof);save(out/'run.json',run)

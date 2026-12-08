@@ -16,8 +16,9 @@ PRODUCTS = [
  ('cimb-sgd-online','CIMB','SGD Online Fixed Deposit','present'),
  ('cimb-wwfd-online','CIMB','Why Wait Fixed Deposit-i Online','present'),
  ('cimb-preferred-welcome','CIMB','New-to-Preferred Welcome FD / WWFD-i','absent'),
- ('hlf-branch-promo','HLF','Fixed Deposit Promotion','present'),
- ('hlf-digital-promo','HLF','Online Fixed Deposit Special','present')]
+ ('hlf-branch-promo','HLF','8-Month Special Fixed Deposit (Branch & Online)','present'),
+ ('hlf-counter-promo','HLF','Fixed Deposit Branch Promotion','present'),
+ ('hlf-digital-promo','HLF','Online Fixed Deposit Promotion','present')]
 
 def config_for(links,discovery_dir='runs/three-bank-discovery'):
     from market_rates.table_validation import sha
@@ -40,11 +41,15 @@ def config_for(links,discovery_dir='runs/three-bank-discovery'):
         source('CIMB','cimb-d14',url('CIMB'),[
             unit('.cmp-table:has-text("PERSONAL BANKING"):has-text("ONLINE PROMO")','cimb-sgd-online'),
             unit('.cmp-table:has-text("WWFD-i Online Promo")','cimb-wwfd-online')]),
-        source('HLF','hlf-d32',url('HLF'),[unit('#promo1','hlf-branch-promo'),unit('#promo2','hlf-digital-promo')])]
+        source('HLF','hlf-d32',url('HLF'),[unit('#promo1','hlf-branch-promo'),unit('#promo2','hlf-counter-promo'),unit('#promo3','hlf-digital-promo')])]
     c['sources'][1]['expand_selectors']=['text=Accept and Close']
     # Discovered links are read from archived official pages, not generated from dates.
     def discovered(directory, pattern):
-        found = list(dict.fromkeys(l['url'] for l in load(Path(discovery_dir)/directory/'inspection.json')['links'] if pattern in l['url']))
+        # CIMB sometimes moves a campaign PDF link between its two official
+        # product pages. Search both saved pages and still require one URL.
+        directories=directory if isinstance(directory,(list,tuple)) else [directory]
+        found = list(dict.fromkeys(l['url'] for name in directories
+            for l in load(Path(discovery_dir)/name/'inspection.json')['links'] if pattern in l['url']))
         if not found: raise ValueError('Missing official discovered link: '+pattern)
         if len(found)>1:raise ValueError('Ambiguous campaign links require review: '+pattern)
         return found[0]
@@ -57,7 +62,7 @@ def config_for(links,discovery_dir='runs/three-bank-discovery'):
     for directory,pattern,ids in [
         ('CIMB-product','tnc-sgfd-2026.pdf',['cimb-sgd-online']),
         ('CIMB-wwfd','tnc-wwfd-2026.pdf',['cimb-wwfd-online']),
-        ('CIMB-wwfd','wwfd-i-promo.pdf',['cimb-wwfd-online']),
+        (('CIMB-wwfd','CIMB-product'),'wwfd-i-promo.pdf',['cimb-wwfd-online']),
         ('CIMB-preferred','ntp-fd.pdf',['cimb-preferred-welcome'])]:
         s=source('CIMB',pattern,discovered(directory,pattern),products=ids)
         if pattern=='wwfd-i-promo.pdf':s['terms_role']='bonus'
@@ -65,7 +70,7 @@ def config_for(links,discovery_dir='runs/three-bank-discovery'):
         c['sources'].append(s)
     c['pdf_rate_products'] = ['cimb-preferred-welcome']
     c['pdf_rate_pages'] = {'cimb-preferred-welcome':[1]}
-    c['pilot'] = dict(no_publication=True,scope='RHB campaign; CIMB online FD, WWFD-i and welcome campaign; HLF two promotions',
+    c['pilot'] = dict(no_publication=True,scope='RHB campaign; CIMB online FD, WWFD-i and welcome campaign; HLF special, branch and online promotions',
         input_workbook=str(Path(links).resolve()),workbook_sha256=sha(links),link_origins=list(origins.values()),
         limitations=['General banking agreements and unlinked/private/offline offers are outside this pilot. Cash gifts remain conditions, not annualised interest.'])
     return c
@@ -82,6 +87,10 @@ def main():
         from market_rates.three_bank_discovery import discover
         directory=discover(a.links,folder/'discovery')
         cfg=config_for(a.links,directory)
+        if a.bank:
+            cfg['expected_banks']=[a.bank]
+            cfg['products']=[x for x in cfg['products'] if x['bank']==a.bank]
+            cfg['sources']=[x for x in cfg['sources'] if x['bank']==a.bank]
         save(folder/'config.snapshot.json',cfg)
         pages,errors=capture_sources(cfg,folder/'evidence')
         run=dict(id='three-bank-'+datetime.now().strftime('%Y%m%d-%H%M%S'),as_of=datetime.now(timezone(timedelta(hours=8))).date().isoformat(),
@@ -90,8 +99,12 @@ def main():
         save(folder/'run.json',run);evidence_index(pages,folder/'evidence')
         print({'pages':len(pages),'images':sum(len(p['images']) for p in pages),'errors':errors},flush=True)
     else:
-        run=load(folder/'run.json');cfg=load(folder/'config.snapshot.json');check_evidence(run,folder/'evidence')
+        from market_rates.capture_recovery import recover_pilot_capture
+        run,cfg=recover_pilot_capture(folder);check_evidence(run,folder/'evidence')
+    if load(folder/'evidence/capture.json')['errors']:
+        raise ValueError('采集仍有错误；恢复网络后双击“继续上次全量任务.cmd”。')
     if a.capture_only:return
+    failures=[]
     for bank in ([a.bank] if a.bank else cfg['expected_banks']):
         pages=[p for p in run['pages'] if p['bank']==bank]
         for lane in ([a.lane] if a.lane else ['llm']):
@@ -105,6 +118,7 @@ def main():
                 meta['bank']=bank;save(path,dict(result=result,metadata=meta))
                 print({'bank':bank,'lane':lane,'offers':len(result['offers']),'unreadable':result['unreadable']},flush=True)
             except Exception as exc:
+                failures.append(str(exc))
                 save(folder/f'failure-{bank}-{lane}-{datetime.now().strftime("%H%M%S")}.json',dict(error=str(exc)))
                 print(bank,lane,type(exc).__name__,str(exc),flush=True)
     run=load(folder/'run.json')
@@ -128,5 +142,6 @@ def main():
     try:
         result=evaluate(folder,store);print({'pending':result['pending'],'approved_groups':len(result['groups'])},flush=True)
     finally:store.close()
+    if failures:raise RuntimeError('本地模型提取未完成：'+'；'.join(failures))
 
 if __name__=='__main__':main()

@@ -3,6 +3,7 @@ $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'rate_delta_columns.ps1')
 . (Join-Path $PSScriptRoot 'bank_group_layout.ps1')
 . (Join-Path $PSScriptRoot 'sgd_comparison.ps1')
+. (Join-Path $PSScriptRoot 'delete_contiguous_rows.ps1')
 $p=Get-Content -Raw -Encoding UTF8 -LiteralPath $PlanPath|ConvertFrom-Json
 $ReportOutput=[IO.Path]::GetFullPath($ReportOutput)
 $excel=$null;$w=$null
@@ -15,7 +16,7 @@ try{
   $s=$w.Worksheets.Item($h.sheet)
   foreach($m in $h.bank_merges){$s.Cells.Item([int]$m.original_start,[int]$h.bank_col).MergeArea.UnMerge()|Out-Null}
   foreach($u in $h.updates){Assign $s.Range([string]$u.address) $u.value}
-  foreach($r in @($h.delete_rows|Sort-Object -Descending)){$s.Rows.Item([int]$r).Delete()|Out-Null}
+  Remove-ContiguousRows $s $h.delete_rows
   foreach($m in $h.bank_merges){if([int]$m.end -gt [int]$m.start){$s.Range($s.Cells.Item([int]$m.start,[int]$h.bank_col),$s.Cells.Item([int]$m.end,[int]$h.bank_col)).Merge()|Out-Null};$s.Cells.Item([int]$m.start,[int]$h.bank_col).Value2=[string]$m.label}
   foreach($u in $h.updates){$cell=$s.Range([string]$u.final_address);$cell.NumberFormat='0.0000%';$s.Rows.Item($cell.Row).RowHeight=36}
  }
@@ -23,12 +24,12 @@ try{
   $s=$w.Worksheets.Item('SGD促销');$pg=$p.sgd_promo
   foreach($u in $pg.updates){$s.Range([string]$u.address).MergeArea.UnMerge()|Out-Null}
   foreach($u in $pg.updates){Assign $s.Range([string]$u.address) $u.value;$s.Range([string]$u.address).NumberFormat='0.00%'}
-  foreach($r in @($pg.delete_rows|Sort-Object -Descending)){$s.Rows.Item([int]$r).Delete()|Out-Null}
+  Remove-ContiguousRows $s $pg.delete_rows
  }
  $s=$w.Worksheets.Item('SGD挂牌');$c=$p.cimb_sgd;$s.Cells.Item([int]$c.start,1).MergeArea.UnMerge()|Out-Null
  foreach($u in $c.updates){Assign $s.Range([string]$u.address) $u.value}
  $s.Cells.Item([int]$c.start,2).Value2=[string]$c.label;$s.Cells.Item([int]$c.start,19).Value2=[string]$c.note
- foreach($r in @($c.delete_rows|Sort-Object -Descending)){$s.Rows.Item([int]$r).Delete()|Out-Null}
+ Remove-ContiguousRows $s $c.delete_rows
  $s.Range('A'+$c.start+':A'+([int]$c.start+1)).Merge()|Out-Null;$s.Cells.Item([int]$c.start,1).Value2='CIMB';$s.Rows.Item([int]$c.start).RowHeight=60
  Restore-CleanupBankMerges $w $p
  Format-OrdinaryMaybankBoard $w

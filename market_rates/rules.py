@@ -16,8 +16,9 @@ def display_tenor(offer, config):
     scoped = f'{offer["bank"]}/{offer["product_id"]}/{actual}'
     if scoped in config.get("tenor_map", {}):
         return config["tenor_map"][scoped]
-    # User-approved display grouping; source tenor remains eight months.
-    if scoped=='HLF/hlf-branch-promo/8M' and offer['currency']=='SGD' and offer['rate_type']=='promo':return '9M'
+    # Compare actual eight-month promotions in the nine-month group for every
+    # bank while retaining the real tenor in the source detail and caption.
+    if actual=='8M' and offer['rate_type']=='promo':return '9M'
     return actual if actual in COLORS or config.get('allow_actual_tenors') else None
 
 
