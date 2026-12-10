@@ -62,7 +62,7 @@ def failures_for(receipt, config):
     return result
 
 
-def resume_sources(config, evidence):
+def resume_sources(config, evidence, *, retry_scb_403_in_chrome=False):
     from .capture import capture_sources
     evidence = Path(evidence)
     receipt = load(evidence / 'capture.json')
@@ -70,7 +70,12 @@ def resume_sources(config, evidence):
     if not receipt['errors']:
         return receipt
     failures = failures_for(receipt, config)
-    blocked = [f['error'] for f in failures if not f['retryable'] and not f.get('reviewed_structure_change')]
+    def chrome_retry(failure):
+        return (retry_scb_403_in_chrome and config.get('browser_channel') == 'chrome'
+                and failure['source_id'] == 'scb-sgd-promo'
+                and '页面HTTP 403' in failure['error'])
+    blocked = [f['error'] for f in failures if not f['retryable']
+               and not f.get('reviewed_structure_change') and not chrome_retry(f)]
     if blocked:
         raise ValueError('来源或页面结构需要处理，不能作为断网重试：' + '；'.join(blocked))
     retry_config = deepcopy(config)
@@ -120,7 +125,7 @@ def resume_sources(config, evidence):
     return merged
 
 
-def recover_pilot_capture(root):
+def recover_pilot_capture(root, *, scb_visible_chrome=False):
     """Bind fresh evidence before extraction; never reuse stale model output."""
     from .pipeline import evidence_index
     root = Path(root)
@@ -128,7 +133,12 @@ def recover_pilot_capture(root):
     config = load(root / 'config.snapshot.json')
     evidence = root / 'evidence'
     old = load(evidence / 'capture.json')
-    receipt = resume_sources(config, evidence)
+    if scb_visible_chrome:
+        if old['errors'] and {source['id'] for source in config['sources']} != {'scb-sgd-promo'}:
+            raise ValueError('可见 Chrome 恢复只适用于 SCB 促销来源')
+        if {source['id'] for source in config['sources']} == {'scb-sgd-promo'}:
+            config['browser_channel'] = 'chrome'
+    receipt = resume_sources(config, evidence, retry_scb_403_in_chrome=scb_visible_chrome)
     if digest(receipt['pages']) != run['evidence_hash'] or receipt['errors'] != old['errors']:
         save(root / ('capture-before-recovery-' + uuid4().hex + '.json'), run)
         # Capture errors stop extraction, but legacy tasks might have cached it.

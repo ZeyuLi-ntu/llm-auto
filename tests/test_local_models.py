@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -34,6 +35,14 @@ class LocalModelTests(unittest.TestCase):
     def test_local_default_and_sequential(self):
         self.assertEqual(model_adapter.provider({}), "ollama")
         self.assertEqual(model_adapter.workers({}), 1)
+
+    def test_slow_cpu_timeout_applies_to_all_chat_requests(self):
+        config={"models":{"provider":"ollama","timeout_seconds":1800}}
+        payload={"messages":[{"role":"user","content":"test"}]}
+        with patch('market_rates.ollama_adapter.urllib.request.build_opener') as build:
+            build.return_value.open.return_value.__enter__.return_value=io.BytesIO(b'{}')
+            ollama_adapter.request_json(config,'/api/chat',payload,timeout=600)
+            self.assertEqual(build.return_value.open.call_args.kwargs['timeout'],1800)
 
     def test_cloud_configuration_cannot_enable_remote_calls(self):
         with patch('urllib.request.urlopen') as network:

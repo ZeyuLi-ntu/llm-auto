@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 import pymupdf
 
 from market_rates.capture import capture_sources
-from market_rates.capture_recovery import recover_pilot_capture
+from market_rates.capture_recovery import recover_pilot_capture, resume_sources
 from market_rates.common import digest, load, save
 from market_rates.network_retry import NetworkRetryExhausted, retry_call, retry_async
 
@@ -53,6 +53,28 @@ class NetworkRetryTests(TestCase):
         with patch('market_rates.network_retry.DELAYS',(0,0)):
             self.assertEqual(asyncio.run(retry_async(request,'https://example.test')).status,200)
         self.assertEqual(len(calls),3)
+
+    def test_old_scb_403_can_retry_only_with_visible_chrome(self):
+        with TemporaryDirectory() as temp:
+            evidence = Path(temp)
+            url = 'https://www.sc.com/sg/save/time-deposits/singapore-dollar-time-deposit/'
+            error = 'SCB ' + url + ': ValueError: 页面HTTP 403'
+            receipt = dict(pages=[], errors=[error], failures=[dict(
+                source_id='scb-sgd-promo', bank='SCB', url=url, depth=0,
+                error=error, retryable=False)])
+            save(evidence / 'capture.json', receipt)
+            config = dict(browser_channel='chrome', sources=[dict(
+                id='scb-sgd-promo', bank='SCB', enabled=True,
+                urls=[url], domains=['www.sc.com'], max_pages=2)])
+            with self.assertRaisesRegex(ValueError, '不能作为断网重试'):
+                resume_sources(config, evidence)
+            with patch('market_rates.capture.capture_sources', side_effect=RuntimeError('capture started')) as capture:
+                with self.assertRaisesRegex(RuntimeError, 'capture started'):
+                    resume_sources(config, evidence, retry_scb_403_in_chrome=True)
+                capture.assert_called_once()
+            config['browser_channel'] = 'chromium'
+            with self.assertRaisesRegex(ValueError, '不能作为断网重试'):
+                resume_sources(config, evidence, retry_scb_403_in_chrome=True)
 
 
 class RealBrowserRecoveryTests(TestCase):

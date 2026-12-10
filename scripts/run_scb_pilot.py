@@ -20,6 +20,7 @@ def configuration(links):
     origin = bank_link(links,"SCB","SGD","promo")
     url = origin["url"]
     config = load("config/project.local.json")
+    config["browser_channel"] = "chrome"
     # Retain the complete offer region plus both pages of linked promotion T&Cs.
     config["models"].update({"max_text_chars": 18000, "max_images": 3, "num_ctx": 32768})
     config["expected_banks"] = ["SCB"]
@@ -66,7 +67,7 @@ def main():
                           "images": sum(len(p["images"]) for p in pages), "errors": errors}, ensure_ascii=False), flush=True)
     else:
         from market_rates.capture_recovery import recover_pilot_capture
-        run, config = recover_pilot_capture(folder)
+        run, config = recover_pilot_capture(folder, scb_visible_chrome=True)
         check_evidence(run, folder / "evidence")
     if load(folder / 'evidence/capture.json')['errors']:
         raise ValueError('采集仍有错误；恢复网络后双击“继续上次全量任务.cmd”。')

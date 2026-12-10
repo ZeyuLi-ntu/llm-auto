@@ -6,13 +6,13 @@
 
 ## 下载哪个文件
 
-打开 [v0.2.2 发布页](https://github.com/ZeyuLi-ntu/llm-auto/releases/tag/v0.2.2)。交接到新电脑时，通常只需下载下面第一项。
+打开 [v0.2.3 发布页](https://github.com/ZeyuLi-ntu/llm-auto/releases/tag/v0.2.3)。交接到新电脑时，通常只需下载下面第一项。
 
 | 文件 | 用途 |
 | --- | --- |
-| [框架与四份 Excel](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.2/llm-auto-v0.2.2-with-excel-20261203.zip) | 推荐安装包。附 2026-12-03 的四份 Excel，首次安装会自动选同一期两份全量表作为底稿。 |
-| [截图和运行档案](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.2/llm-auto-run-records-20261203.zip) | 需要查看同一期银行截图、PDF、日志和核验报告时下载。可以单独解压。 |
-| [SHA256SUMS.txt](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.2/SHA256SUMS.txt) | 两个 ZIP 的校验值。可以用 PowerShell 的 `Get-FileHash -Algorithm SHA256` 检查下载文件。 |
+| [框架与四份 Excel](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.3/llm-auto-v0.2.3-with-excel-20261203.zip) | 推荐安装包。附 2026-12-03 的四份 Excel，首次安装会自动选同一期两份全量表作为底稿。 |
+| [截图和运行档案](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.2/llm-auto-run-records-20261203.zip) | 2026-12-03 的银行截图、PDF、日志和核验报告；仍可单独下载，不因代码补丁重复上传。 |
+| [SHA256SUMS.txt](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.3/SHA256SUMS.txt) | 新安装包的校验值。可以用 PowerShell 的 `Get-FileHash -Algorithm SHA256` 检查下载文件。 |
 
 发布页的 `Source code (zip)` 和 `Source code (tar.gz)` 由 GitHub 自动生成，适合取版本源码。框架安装包包含交接用 Excel，模型由目标电脑自行下载。
 
@@ -54,6 +54,14 @@ Ollama 采用本机回环地址，默认 `http://127.0.0.1:11434`，禁止云端
 4. 若找不到 `ollama`，重新打开 PowerShell 并确认 Ollama 已安装。若提示找不到模型，确认 `ollama pull` 和框架连接的是同一个本机服务。若旧版服务占用端口，可退出旧版 Ollama，或在 `config/ollama.runtime.local.json` 中为框架指定 `binary` 和 `version`。模型需换盘时，先按 [Ollama Windows 文档](https://docs.ollama.com/windows#changing-model-location) 设置 `OLLAMA_MODELS` 并重启 Ollama，再下载模型。
 
 默认模型为 [`qwen3.5:4b`](https://ollama.com/library/qwen3.5:4b)。框架只发送文字给本机服务。启动测试通过后，仍应在目标电脑验收一次银行实时采集。
+
+### 只有 Intel NPU 的电脑
+
+任务管理器显示 Intel AI Boost NPU 的电脑，可以按上述步骤安装 Ollama 和 `qwen3.5:4b`，通过 CPU 运行框架。当前 Ollama Windows 安装包没有为 Intel NPU 提供已验证的直接推理路径，任务管理器显示 NPU 不代表 Ollama 正在使用它。核显是否参与加速，以实际模型运行状态为准。
+
+在新电脑的 `config/project.local.json` 中，将 `models.timeout_seconds` 从 `600` 调到 `1800`。框架的所有文字模型请求会采用这一超时下限，以便 CPU 处理较长的银行表格。保留 `num_ctx` 和 `num_predict` 的默认值，先双击 `检查本机运行环境.cmd`，确认模型能完整返回测试表格，再运行一次全流程并查看四份 Excel 和业务完整性报告。若内存不足，先关闭其他占用内存的软件；不要直接缩小上下文后继续使用未核实的报价。
+
+在 PowerShell 运行 `ollama ps` 可以查看实际加载位置。`PROCESSOR` 显示 CPU 时，推理使用 CPU。NPU 方案需要兼容 Intel AI Boost 的独立推理后端和经过验证的模型格式，接入本框架前要先确认它支持本项目的结构化 JSON 请求、长文本上下文和相同的模型权重。
 
 模型服务能连接，不代表显卡已启用或复杂结构化输出已通过验证。2026-10-13 实际采集中，本机原安装的 Ollama 0.18.2 使用 CPU，并在报价表请求中返回了带 Markdown 外壳的非 JSON 响应；独立 Ollama 0.34.4 配合相同 `qwen3.5:4b` 权重，已确认使用 RTX 4060 并通过该来源核对。`scripts.probe_local_model` 可保存格式探测和实际 GPU 状态；还需要以真实银行表格做完整验证。独立运行程序可在本地配置的 `binary` 中使用相对于项目根目录的路径，运行程序和模型权重均不进入源码仓库。显卡诊断见 [Ollama 官方说明](https://docs.ollama.com/troubleshooting)。
 
@@ -120,6 +128,7 @@ Ollama 采用本机回环地址，默认 `http://127.0.0.1:11434`，禁止云端
 | `.venv` 缺失、Python 或 Chromium 环境检查失败 | 在当前电脑重新运行 `首次安装.cmd`，再运行环境检查。旧电脑的 `.venv` 与原路径绑定。 |
 | Excel 启动、保存或校验失败 | 确认桌面 Excel 已激活。关闭占用本轮底稿或输出的工作簿，检查项目目录可写、磁盘空间足够，再续跑。若显示具体工作表、单元格或公式校验失败，把阶段日志和相应文件路径交给维护人员。 |
 | 官网网址失效、出现访问验证或页面结构变化 | 打开业务报告或该银行的日志核对来源。官方网址变更时，更新 `inputs/bank-links.xlsx` 的 D 列，再启动新任务。页面结构变化或原文对不上时，把银行、网址和截图一并交给维护人员。 |
+| SCB 显示“页面HTTP 403” | v0.2.3 会用有界面的 Google Chrome 重新采集 SCB。确认 Chrome 已安装；更新程序文件后，同一天双击 `继续上次全量任务.cmd`。若仍返回 403，请用该电脑的 Chrome 手动打开 `inputs/bank-links.xlsx` 中 SCB SGD 促销网址，并保存本轮 SCB 日志交给维护人员；不要把 403 当作利率缺失。 |
 | 文件生成但结果不对 | 记录银行、币种、期限、产品、金额档和对应单元格，打开该银行来源证据。核实后用相应的人工修正入口处理。 |
 
 **什么时候用续跑、重建或新采集**

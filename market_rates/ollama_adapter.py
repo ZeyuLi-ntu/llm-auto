@@ -41,6 +41,8 @@ def settings(config):
 
 def request_json(config, endpoint, payload=None, timeout=10):
     base = settings(config)["base_url"]
+    if endpoint == '/api/chat':
+        timeout = max(timeout, settings(config)['timeout_seconds'])
     request = urllib.request.Request(base + endpoint,
                                      data=json.dumps(payload).encode() if payload is not None else None,
                                      headers={"Content-Type": "application/json"})
