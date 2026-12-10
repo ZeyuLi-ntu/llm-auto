@@ -39,6 +39,14 @@ class FxPromotionTests(unittest.TestCase):
         r=[o for s in self.section('HSBC') for o in normalize_fx(s) if o['currency']=='USD' and o['tenor_value']==3]
         self.assertEqual(main_offer(r)['rate_pct'],'3.75');self.assertEqual(max(Decimal(o['rate_pct']) for o in r),Decimal('4.5'))
         self.assertTrue(all('非App' in o['conditions'] for o in r))
+    def test_hsbc_minimum_comes_from_its_own_terms(self):
+        from market_rates.fx_promo import hsbc_promotion_minimum
+        s=copy.deepcopy(self.section('HSBC')[0])
+        s['extra_evidence']=[dict(page_id='hsbc-usd-terms',locator='own terms',quote='Promotion valid from 1 December 2026 to 31 December 2026; place a USD Time Deposit of a minimum amount of USD 25,000 and up to USD 5,000,000')]
+        self.assertEqual(hsbc_promotion_minimum(s),25000)
+        self.assertTrue(all(r['amount_min']=='25000' for r in normalize_fx(s)))
+        s['extra_evidence']=[]
+        with self.assertRaisesRegex(ValueError,'HSBC promotion minimum'):normalize_fx(s)
     def test_citi_conversion_equivalent_and_new_funds_distinct(self):
         a,b=self.section('CITI');r=normalize_fx(a);nf=normalize_fx(b)
         self.assertTrue(all(x['amount_min']=='50000' and x['amount_currency']=='USD' and x['amount_is_equivalent'] for x in r));self.assertIn('CNH',{x['currency'] for x in r});self.assertNotIn('JPY',{x['currency'] for x in r})

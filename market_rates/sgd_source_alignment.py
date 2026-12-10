@@ -8,16 +8,31 @@ def align_tables(offers,terms,pages,lane):
     changes=[]
     hlf_units=[u for p in pages if p.get('bank')=='HLF' for u in p.get('units',[]) if u['kind']=='rates']
     if hlf_units:
-        required={'hlf-branch-promo':1,'hlf-counter-promo':6,'hlf-digital-promo':6}
-        if {u['product_ids'][0] for u in hlf_units}!=set(required) or len(hlf_units)!=3:
+        required={'hlf-branch-promo','hlf-counter-promo','hlf-digital-promo'}
+        if {u['product_ids'][0] for u in hlf_units}!=required or len(hlf_units)!=3:
             raise ValueError('HLF special, branch and online source sections must all be captured')
-        for product,count in required.items():
+        for unit in hlf_units:
+            product=unit['product_ids'][0]
+            lines=[line.strip() for line in unit['text'].splitlines() if line.strip()]
+            header=next((line for line in lines if line.startswith('Deposit Amount') and 'Month' in line),None)
+            if not header:raise ValueError('HLF source table header missing: '+product)
+            tenors=[int(value) for value in re.findall(r'(\d+)\s*-?Month',header,re.I)]
+            rows=[]
+            for line in lines[lines.index(header)+1:]:
+                if line.startswith('Published rates'):break
+                if '%' not in line:continue
+                cells=line.split('\t')
+                if len(cells)!=len(tenors)+1:raise ValueError('HLF source table changed: '+product)
+                minimum=re.search(r'S\$\s*([\d,]+)',cells[0])
+                if not minimum:raise ValueError('HLF deposit amount changed: '+product)
+                for tenor,cell in zip(tenors,cells[1:]):
+                    rate=re.fullmatch(r'\s*([\d.]+)%\s*',cell)
+                    if not rate:raise ValueError('HLF source rate changed: '+product)
+                    rows.append((tenor,str(int(minimum[1].replace(',',''))),Decimal(rate[1])))
             actual=[r for r in offers if r['product_id']==product]
-            if len(actual)!=count:
+            extracted=[(r['tenor_value'],str(int(r['amount_min'])),Decimal(r['rate_pct'])) for r in actual]
+            if len(actual)!=len(rows) or sorted(extracted)!=sorted(rows):
                 raise ValueError('HLF source table coverage mismatch: '+product)
-            if product!='hlf-branch-promo' and {(r['tenor_value'],r['amount_min']) for r in actual} != (
-                {(t,a) for t in (6,9,12) for a in (('20000','100000') if product=='hlf-counter-promo' else ('5000','20000'))}):
-                raise ValueError('HLF tenor/amount grid mismatch: '+product)
             channel={'hlf-branch-promo':'branch_or_online','hlf-counter-promo':'branch','hlf-digital-promo':'online'}[product]
             for row in actual:row['channel']=channel
     sing_units=[(p,u) for p in pages for u in p.get('units',[])

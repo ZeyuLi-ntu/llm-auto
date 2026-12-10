@@ -79,6 +79,16 @@ def promotion_dates(s):
             if m:return None,datetime.strptime(f'{m[1]} {m[2][:3]} {m[3]}','%d %b %Y').date().isoformat()
     raise ValueError('Promotion validity must be read from current evidence: '+s['id'])
 
+def hsbc_promotion_minimum(s):
+    terms=' '.join(e['quote'] for e in s.get('extra_evidence',[]) if 'terms' in e['page_id'])
+    if s['currency']=='USD':
+        values=re.findall(r'minimum amount of\s+USD\s*([\d,]+)',terms,re.I)
+    else:
+        values=re.findall(r'minimum amount of\s+\$\s*([\d,]+)',terms,re.I)
+    amounts={int(v.replace(',','')) for v in values}
+    if len(amounts)!=1:raise ValueError('HSBC promotion minimum missing or ambiguous in current terms: '+s['id'])
+    return amounts.pop()
+
 def normalize_fx(s,board=()):
     bank=s['bank'];layout=s['layout'];grid=s['rows'];out=[]
     if layout=='fx-promo-source-unavailable':
@@ -143,12 +153,14 @@ def normalize_fx(s,board=()):
                 counter=hi is None or hi>counter_min
                 add(cur,label,value,lo,hi,ui=False,channel='电子银行/柜台' if counter else '电子银行',conditions=f'电子银行{electronic_min:,}起存；'+(f'柜台{counter_min:,}起存；金额档位以本表上下界为准' if counter else f'本档仅适用电子银行，柜台{counter_min:,}起存'))
     elif bank=='HSBC':
+        minimum=hsbc_promotion_minimum(s)
+        start,end=promotion_dates(s)
         if s['currency']=='USD':
             aud=layout.split('-')[-1];audiences={'elite':'premier_elite','wealth':'premier_wealth','premier':'premier_standard','personal':'personal'}
             for row in grid[1:]:
                 if len(row)!=2:raise ValueError('HSBC USD tenor/rate row shape changed')
-                add('USD',row[0],row[1],30000,audience=audiences[aud],channel='分行/客户经理/电话/邮件',fresh='required',start='2026-09-01',end='2026-09-30',conditions='USD30,000新资金；本行为非App渠道公布报价；App实际报价以确认页为准'+('；须满足财富持有或指定外汇交易资格' if aud=='wealth' else ''))
-        else:add(s['currency'],'3 months',grid[0][0],30000,channel='手机/分行',fresh='required',start='2026-09-01',end='2026-09-30',conditions='对应币种30,000新资金；3个月；App报价以提交时确认为准')
+                add('USD',row[0],row[1],minimum,audience=audiences[aud],channel='分行/客户经理/电话/邮件',fresh='required',start=start,end=end,conditions=f'USD{minimum:,}新资金；本行为非App渠道公布报价；App实际报价以确认页为准'+('；须满足财富持有或指定外汇交易资格' if aud=='wealth' else ''))
+        else:add(s['currency'],'3 months',grid[0][0],minimum,channel='手机/分行',fresh='required',start=start,end=end,conditions=f'对应币种{minimum:,}新资金；3个月；App报价以提交时确认为准')
     elif bank=='CITI':
         if layout.endswith('conversion'):
             for row in grid[1:]:

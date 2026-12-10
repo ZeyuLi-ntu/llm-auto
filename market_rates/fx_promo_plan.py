@@ -217,7 +217,7 @@ def plan(source,out,base):
         'RHB':('各币种5,000起','个人；新/现有资金及合资格续期'),
         'CITI':('USD50,000–5,000,000等值','先换汇；经Treasury Sales/Advisor；上限按主客户合计'),
         'BEA':('各币种金额门槛见明细','Tier Rates沿用原表分类；等值SGD500,000起须议价'),
-        'HSBC':('各币种30,000起','新资金；非App报价，App以确认页为准'),
+        'HSBC':('各币种门槛见本期明细','新资金；非App报价，App以确认页为准'),
     }
     for row in [69,70,71,72,73,75]:
         bank='HSBC' if row==75 else canonical_bank(b['最高报价汇总 '].get('B'+str(row),''))

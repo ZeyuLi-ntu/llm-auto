@@ -6,13 +6,13 @@
 
 ## 下载哪个文件
 
-打开 [v0.2.1 发布页](https://github.com/ZeyuLi-ntu/llm-auto/releases/tag/v0.2.1)。交接到新电脑时，通常只需下载下面第一项。
+打开 [v0.2.2 发布页](https://github.com/ZeyuLi-ntu/llm-auto/releases/tag/v0.2.2)。交接到新电脑时，通常只需下载下面第一项。
 
 | 文件 | 用途 |
 | --- | --- |
-| [框架与四份 Excel](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.1/llm-auto-v0.2.1-with-excel-20261203.zip) | 推荐安装包。附 2026-12-03 的四份 Excel，首次安装会自动选同一期两份全量表作为底稿。 |
-| [截图和运行档案](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.1/llm-auto-run-records-20261203.zip) | 需要查看同一期银行截图、PDF、日志和核验报告时下载。可以单独解压。 |
-| [SHA256SUMS.txt](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.1/SHA256SUMS.txt) | 两个 ZIP 的校验值。可以用 PowerShell 的 `Get-FileHash -Algorithm SHA256` 检查下载文件。 |
+| [框架与四份 Excel](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.2/llm-auto-v0.2.2-with-excel-20261203.zip) | 推荐安装包。附 2026-12-03 的四份 Excel，首次安装会自动选同一期两份全量表作为底稿。 |
+| [截图和运行档案](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.2/llm-auto-run-records-20261203.zip) | 需要查看同一期银行截图、PDF、日志和核验报告时下载。可以单独解压。 |
+| [SHA256SUMS.txt](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.2/SHA256SUMS.txt) | 两个 ZIP 的校验值。可以用 PowerShell 的 `Get-FileHash -Algorithm SHA256` 检查下载文件。 |
 
 发布页的 `Source code (zip)` 和 `Source code (tar.gz)` 由 GitHub 自动生成，适合取版本源码。框架安装包包含交接用 Excel，模型由目标电脑自行下载。
 

@@ -30,10 +30,18 @@ function Clear-ProjectOrphanModelRunners([string]$RuntimeDir,[string]$Configured
     $registration=Get-Content -LiteralPath $registrationPath -Raw -Encoding UTF8 | ConvertFrom-Json
     if(-not $registration.binary -or [IO.Path]::GetFullPath($registration.binary) -ine [IO.Path]::GetFullPath($ConfiguredBinary)){return}
     $filter="Name = 'llama-server.exe' OR ProcessId = $([int]$registration.pid)"
-    $processes=@(Get-CimInstance Win32_Process -Filter $filter -ErrorAction Stop)
+    try { $processes=@(Get-CimInstance Win32_Process -Filter $filter -ErrorAction Stop) }
+    catch {
+        Write-Warning 'Cannot inspect model processes; skipping orphan cleanup. No process was stopped.'
+        return
+    }
     foreach($candidate in @(Get-ProjectOrphanModelRunners $registration $processes)){
         # Recheck both the process birth and parent immediately before stopping.
-        $current=@(Get-CimInstance Win32_Process -Filter ("ProcessId = $($candidate.ProcessId) OR ProcessId = $([int]$registration.pid)") -ErrorAction Stop)
+        try { $current=@(Get-CimInstance Win32_Process -Filter ("ProcessId = $($candidate.ProcessId) OR ProcessId = $([int]$registration.pid)") -ErrorAction Stop) }
+        catch {
+            Write-Warning 'Cannot recheck model process identity; skipping orphan cleanup. No process was stopped.'
+            continue
+        }
         $safe=@(Get-ProjectOrphanModelRunners $registration $current | Where-Object {$_.ProcessId -eq $candidate.ProcessId -and $_.CreationDate -eq $candidate.CreationDate})
         if($safe.Count -ne 1){continue}
         Stop-Process -Id ([int]$candidate.ProcessId) -ErrorAction Stop
