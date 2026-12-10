@@ -65,6 +65,10 @@ def config_for(links,discovery_dir='runs/three-bank-discovery'):
         (('CIMB-wwfd','CIMB-product'),'wwfd-i-promo.pdf',['cimb-wwfd-online']),
         ('CIMB-preferred','ntp-fd.pdf',['cimb-preferred-welcome'])]:
         s=source('CIMB',pattern,discovered(directory,pattern),products=ids)
+        directories=directory if isinstance(directory,(list,tuple)) else [directory]
+        parents=[load(Path(discovery_dir)/name/'inspection.json')['final_url'] for name in directories]
+        same_host=[u for u in parents if urlsplit(u).hostname==urlsplit(s['urls'][0]).hostname]
+        if len(same_host)==1:s['pdf_seed_url']=same_host[0]
         if pattern=='wwfd-i-promo.pdf':s['terms_role']='bonus'
         if pattern=='ntp-fd.pdf': s['pdf_rates']=True
         c['sources'].append(s)

@@ -63,22 +63,36 @@ def failures_for(receipt, config):
 
 
 def resume_sources(config, evidence, *, retry_scb_403_in_chrome=False):
-    from .capture import capture_sources
+    from .capture import capture_sources, pdf_seed_url
     evidence = Path(evidence)
     receipt = load(evidence / 'capture.json')
     validate_pages(receipt['pages'], evidence)
     if not receipt['errors']:
         return receipt
     failures = failures_for(receipt, config)
+    by_id={s['id']:s for s in config['sources']}
     def chrome_retry(failure):
-        return (retry_scb_403_in_chrome and config.get('browser_channel') == 'chrome'
-                and failure['source_id'] == 'scb-sgd-promo'
-                and '页面HTTP 403' in failure['error'])
+        source=by_id.get(failure['source_id'])
+        access_denied=('页面HTTP 403' in failure['error'] or 'PDF HTTP 403' in failure['error'])
+        html_pdf=('附件不是PDF' in failure['error'] and 'text/html' in failure['error']
+                  and (source is None or failure.get('pdf_session_attempted')
+                       or pdf_seed_url(config,source) is None))
+        return ((access_denied or html_pdf) and not failure.get('visible_chrome_attempted')
+                and (config.get('browser_channel')!='chrome' or
+                     (retry_scb_403_in_chrome and failure['source_id']=='scb-sgd-promo')))
+    def pdf_session_retry(failure):
+        source=by_id.get(failure['source_id'])
+        return ('附件不是PDF' in failure['error'] and source is not None
+                and not failure.get('pdf_session_attempted')
+                and pdf_seed_url(config,source) is not None)
     blocked = [f['error'] for f in failures if not f['retryable']
-               and not f.get('reviewed_structure_change') and not chrome_retry(f)]
+               and not f.get('reviewed_structure_change') and not chrome_retry(f)
+               and not pdf_session_retry(f)]
     if blocked:
         raise ValueError('来源或页面结构需要处理，不能作为断网重试：' + '；'.join(blocked))
     retry_config = deepcopy(config)
+    if any(chrome_retry(f) for f in failures):
+        retry_config['browser_channel']='chrome'
     retry_config['sources'] = []
     for source in config['sources']:
         items = [f for f in failures if f['source_id'] == source['id']]
@@ -92,6 +106,8 @@ def resume_sources(config, evidence, *, retry_scb_403_in_chrome=False):
         if remaining < len(items):
             raise ValueError('已保存来源超过原采集页数预算，不能扩大范围重采')
         item=deepcopy(source)
+        if seed := pdf_seed_url(config, source):
+            item['pdf_seed_url']=seed
         item.update(urls=[f['url'] for f in items],max_pages=remaining,
                     _initial_depths={f['url']:f['depth'] for f in items},
                     _skip_urls=[p.get('requested_url',p['url']) for p in existing])

@@ -33,7 +33,7 @@ async def probe(out,banks=None,rate_type='board',records=None):
         if r['url']:sources.setdefault(official_url(r['url'],r['bank']),[]).append(r)
     results=[]
     async with async_playwright() as pw:
-        browser=await pw.chromium.launch(headless=True,args=['--disable-http2']);sem=asyncio.Semaphore(3)
+        browser=await pw.chromium.launch(channel='chrome',headless=False,args=['--start-minimized']);sem=asyncio.Semaphore(3)
         async def one(url,rs):
             async with sem:
                 key=rs[0]['source_id'];folder=out/key
@@ -54,7 +54,10 @@ async def probe(out,banks=None,rate_type='board',records=None):
                     if urlsplit(url).path.lower().endswith('.pdf'):
                         resp=await network_get(p.request,url,timeout=PAGE_LOAD_TIMEOUT_MS)
                         if resp.status!=200:raise ValueError('HTTP '+str(resp.status))
-                        content=await resp.body();(folder/'source.pdf').write_bytes(content)
+                        content=await resp.body()
+                        if not content.startswith(b'%PDF'):
+                            raise ValueError('附件不是PDF（HTTP 200, Content-Type '+resp.headers.get('content-type','unknown')+'）')
+                        (folder/'source.pdf').write_bytes(content)
                         import fitz
                         doc=fitz.open(stream=content,filetype='pdf');texts=[]
                         for i,page in enumerate(doc):
@@ -81,7 +84,10 @@ async def probe(out,banks=None,rate_type='board',records=None):
                                     attachment=await network_get(p.request,link['url'],timeout=PAGE_LOAD_TIMEOUT_MS)
                                     if attachment.status!=200:raise ValueError('Linked HSBC PDF unavailable')
                                     name='fcy-time-deposits-'+('pb' if 'Personal Banking' in link['text'] else 'pr' if 'Premier' in link['text'] else 'unknown')+'.pdf'
-                                    (folder/name).write_bytes(await attachment.body())
+                                    content=await attachment.body()
+                                    if not content.startswith(b'%PDF'):
+                                        raise ValueError('HSBC 附件不是PDF（HTTP 200, Content-Type '+attachment.headers.get('content-type','unknown')+'）')
+                                    (folder/name).write_bytes(content)
                         for i,t in enumerate(await p.locator('table').all()):
                             visible=await t.is_visible();grid=await t.evaluate(GRID)
                             if grid and re.search(r'Japanese Yen|\bJPY\b',str(grid[0]),re.I):continue

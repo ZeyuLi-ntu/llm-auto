@@ -11,6 +11,7 @@ from market_rates.board_capture import BoardCapture
 from market_rates.browser_wait import PAGE_LOAD_TIMEOUT_MS,CONTENT_TIMEOUT_MS,PAGE_SETTLE_MS
 from market_rates.common import load,save
 from market_rates.link_registry import rate_url
+from market_rates.pdf_response import checked_pdf
 from scripts.capture_board_wave import PHYSICAL
 from market_rates.semantic_tables import under_heading
 
@@ -114,8 +115,8 @@ def capture(root,banks):
                     section('hkd','HKD',rows,ids+[tid],page,'hlb-hkd',source_date=date,valid_from=date,extra_evidence=[ev]);batch.finish(p,page);p.close()
                 elif bank=='RHB':
                     response=network_get(ctx.request,rate_url('RHB','others','board'),timeout=PAGE_LOAD_TIMEOUT_MS)
-                    if not response.ok:raise ValueError('RHB PDF HTTP '+str(response.status))
-                    blob=response.body();name=batch.prefix+'source.pdf';(batch.ev/name).write_bytes(blob)
+                    blob=checked_pdf(response,'RHB PDF')
+                    name=batch.prefix+'source.pdf';(batch.ev/name).write_bytes(blob)
                     doc=pymupdf.open(stream=blob,filetype='pdf')
                     # SGD lives on the first page of the same current PDF. It
                     # must pass the mandatory RHB verification with the FX pages,

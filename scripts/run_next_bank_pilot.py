@@ -24,7 +24,7 @@ def configuration(links,out):
     cfg.update(extraction_profile='multi-bank-literal-v1',transcribe_rate_units=True,expected_banks=list(BANKS),products=[],sources=[],pdf_rate_products=['hlb-sgd-promo'],pdf_rate_pages={'hlb-sgd-promo':[1]},pilot=dict(no_publication=True,scope='OCBC, HLB, SBI SGD promotions and linked campaign terms'))
     out=Path(out);out.mkdir(parents=True)
     with sync_playwright() as pw:
-        browser=pw.chromium.launch(headless=True)
+        browser=pw.chromium.launch(channel='chrome',headless=False,args=['--start-minimized'])
         try:
             for bank,(pid,name,selector) in BANKS.items():
                 origin=bank_link(links,bank,'SGD','promo');cfg.setdefault('link_origins',[]).append(origin)

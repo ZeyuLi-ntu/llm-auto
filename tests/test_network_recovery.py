@@ -13,8 +13,10 @@ from unittest.mock import Mock, patch
 import pymupdf
 
 from market_rates.capture import capture_sources
+from market_rates.capture import pdf_seed_url
 from market_rates.capture_recovery import recover_pilot_capture, resume_sources
 from market_rates.common import digest, load, save
+from market_rates.pdf_response import checked_pdf
 from market_rates.network_retry import NetworkRetryExhausted, retry_call, retry_async
 
 
@@ -73,8 +75,48 @@ class NetworkRetryTests(TestCase):
                     resume_sources(config, evidence, retry_scb_403_in_chrome=True)
                 capture.assert_called_once()
             config['browser_channel'] = 'chromium'
+            with patch('market_rates.capture.capture_sources', side_effect=RuntimeError('visible retry')) as capture:
+                with self.assertRaisesRegex(RuntimeError, 'visible retry'):
+                    resume_sources(config, evidence)
+                self.assertEqual(capture.call_args.args[0]['browser_channel'], 'chrome')
+            receipt['failures'][0]['visible_chrome_attempted'] = True
+            save(evidence / 'capture.json', receipt)
             with self.assertRaisesRegex(ValueError, '不能作为断网重试'):
-                resume_sources(config, evidence, retry_scb_403_in_chrome=True)
+                resume_sources(config, evidence)
+
+    def test_other_bank_403_retries_visible_chrome_once(self):
+        with TemporaryDirectory() as temp:
+            evidence=Path(temp)
+            url='https://example.test/rates'
+            error='RHB '+url+': ValueError: 页面HTTP 403'
+            failure=dict(source_id='rhb-rates',bank='RHB',url=url,depth=0,
+                         error=error,retryable=False,visible_chrome_attempted=False)
+            save(evidence/'capture.json',dict(pages=[],errors=[error],failures=[failure]))
+            config=dict(sources=[dict(id='rhb-rates',bank='RHB',enabled=True,
+                                      urls=[url],domains=['example.test'],max_pages=1)])
+            with patch('market_rates.capture.capture_sources',side_effect=RuntimeError('started')) as capture:
+                with self.assertRaisesRegex(RuntimeError,'started'):
+                    resume_sources(config,evidence)
+                self.assertEqual(capture.call_args.args[0]['browser_channel'],'chrome')
+            failure['visible_chrome_attempted']=True
+            save(evidence/'capture.json',dict(pages=[],errors=[error],failures=[failure]))
+            with self.assertRaisesRegex(ValueError,'不能作为断网重试'):
+                resume_sources(config,evidence)
+
+    def test_pdf_seed_requires_registered_unique_same_domain_page(self):
+        pdf=dict(id='CIMB-terms',bank='CIMB',domains=['www.cimb.com.sg'],
+                 urls=['https://www.cimb.com.sg/terms.pdf'])
+        page=dict(id='CIMB-rates',bank='CIMB',urls=['https://www.cimb.com.sg/rates'])
+        self.assertEqual(pdf_seed_url(dict(sources=[page,pdf]),pdf),page['urls'][0])
+        other=dict(id='CIMB-other',bank='CIMB',urls=['https://www.cimb.com.sg/other'])
+        self.assertIsNone(pdf_seed_url(dict(sources=[page,other,pdf]),pdf))
+        pdf['pdf_seed_url']='https://unregistered.test/rates'
+        self.assertIsNone(pdf_seed_url(dict(sources=[page,pdf]),pdf))
+
+    def test_pdf_validator_rejects_html_200(self):
+        response=SimpleNamespace(status=200,headers={'content-type':'text/html'},body=lambda:b'<html>blocked</html>')
+        with self.assertRaisesRegex(ValueError,'附件不是PDF.*text/html'):
+            checked_pdf(response)
 
 
 class RealBrowserRecoveryTests(TestCase):
@@ -87,6 +129,13 @@ class RealBrowserRecoveryTests(TestCase):
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
                 cls.hits[self.path]+=1
+                if self.path=='/headless-denied' and 'HeadlessChrome' in self.headers.get('User-Agent',''):
+                    self.send_response(403);self.end_headers();return
+                if self.path=='/session.pdf' and self.headers.get('Referer')!=cls.base+'/seed':
+                    payload=b'<html>session required</html>'
+                    self.send_response(200);self.send_header('Content-Type','text/html')
+                    self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload)
+                    return
                 if self.path=='/flaky' and cls.hits[self.path]<3:
                     self.send_response(503);self.end_headers();return
                 if self.path in ('/terms.pdf','/branch') and cls.offline:
@@ -121,6 +170,25 @@ class RealBrowserRecoveryTests(TestCase):
         pages,errors=capture_sources(self.configuration(['/flaky']),self.root/'evidence')
         self.assertEqual(errors,[]);self.assertEqual(len(pages),1)
         self.assertEqual(self.hits['/flaky'],3)
+
+    def test_pdf_html_200_uses_same_domain_page_then_validates_pdf(self):
+        config=dict(sources=[dict(id='OCBC-rates',bank='OCBC',enabled=True,
+                                  domains=['127.0.0.1'],urls=[self.base+'/seed'],max_depth=0,max_pages=1),
+                             dict(id='OCBC-terms-0',bank='OCBC',enabled=True,
+                                  domains=['127.0.0.1'],urls=[self.base+'/session.pdf'],max_depth=0,max_pages=1)])
+        pages,errors=capture_sources(config,self.root/'evidence')
+        self.assertEqual(errors,[])
+        self.assertEqual(len(pages),2)
+        self.assertEqual(self.hits['/session.pdf'],2)
+        self.assertTrue(list((self.root/'evidence').glob('*.pdf')))
+
+    def test_non_scb_403_auto_recovers_with_visible_chrome(self):
+        pages,errors=capture_sources(self.configuration(['/headless-denied']),self.root/'evidence')
+        self.assertEqual(errors,[])
+        self.assertEqual(len(pages),1)
+        self.assertEqual(self.hits['/headless-denied'],2)
+        receipt=load(self.root/'evidence/capture.json')
+        self.assertEqual(len(receipt['previous_errors']),1)
 
     def test_pdf_reset_resume_only_downloads_failed_source_and_invalidates_old_model(self):
         config=self.configuration(['/good','/terms.pdf'])

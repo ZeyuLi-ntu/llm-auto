@@ -11,6 +11,7 @@ from market_rates.board_capture import BoardCapture
 from market_rates.browser_wait import CONTENT_TIMEOUT_MS,PAGE_SETTLE_MS,PAGE_LOAD_TIMEOUT_MS
 from market_rates.common import load,save,digest
 from market_rates.link_registry import rate_url
+from market_rates.pdf_response import checked_pdf
 from scripts.capture_board_wave import PHYSICAL
 from market_rates.semantic_tables import locate
 
@@ -41,8 +42,13 @@ def capture(out,banks):
                     url=matches[0];host=urlsplit(p.url).hostname;target=urlsplit(url).hostname
                     if not (target==host or target.endswith('.'+host.removeprefix('www.'))):raise ValueError('Terms left the bank domain')
                     response=network_get(ctx.request,url,timeout=PAGE_LOAD_TIMEOUT_MS)
-                    if not response.ok:raise ValueError('Terms HTTP '+str(response.status))
-                    fn=batch.prefix+name+'.pdf';(batch.ev/fn).write_bytes(response.body())
+                    if response.status==200 and not response.body().startswith(b'%PDF'):
+                        # The source page is already open in this browser context.
+                        # Some banks require its referer before serving the PDF.
+                        response=network_get(ctx.request,url,timeout=PAGE_LOAD_TIMEOUT_MS,
+                                             headers={'Referer':p.url})
+                    blob=checked_pdf(response,bank+' terms')
+                    fn=batch.prefix+name+'.pdf';(batch.ev/fn).write_bytes(blob)
                     with pymupdf.open(batch.ev/fn) as pdf:r=dict(url=url,text='\n'.join(pg.get_text() for pg in pdf))
                     doc=pymupdf.open(batch.ev/fn);ids=[];ev=[]
                     pdfpage=dict(id=batch.prefix+name,bank=bank,currency='multi',rate_type='promo',url=r['url'],ok=True,complete=True,captured_at=datetime.now(timezone.utc).isoformat(),images=[],image_hashes={},text=r['text'],sha256=hashlib.sha256(r['text'].encode()).hexdigest())

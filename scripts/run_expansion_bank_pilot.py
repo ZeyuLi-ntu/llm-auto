@@ -26,7 +26,7 @@ def configuration(links,out):
     out=Path(out);out.mkdir(parents=True)
     today=datetime.now(timezone(timedelta(hours=8))).strftime('%Y%m%d')
     with sync_playwright() as pw:
-        browser=pw.chromium.launch(headless=True)
+        browser=pw.chromium.launch(channel='chrome',headless=False,args=['--start-minimized'])
         try:
             for bank,(pid,name) in BANKS.items():
                 origin=bank_link(links,bank,'SGD','promo');cfg.setdefault('link_origins',[]).append(origin)

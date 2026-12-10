@@ -17,6 +17,17 @@ def allowed(url, domains):
     return parsed.scheme in ("https", "http") and parsed.hostname in domains and not parsed.username and not parsed.password
 
 
+def pdf_seed_url(config, source):
+    """Use one registered HTML entry point on the PDF's own official domain."""
+    explicit = source.get('pdf_seed_url')
+    if explicit:
+        return explicit if allowed(explicit, source['domains']) else None
+    candidates = [u for item in [source] + config['sources'] if item['bank'] == source['bank']
+                   for u in item['urls'] if not urlparse(u).path.lower().endswith('.pdf')]
+    valid = list(dict.fromkeys(u for u in candidates if u and allowed(u, source['domains'])))
+    return valid[0] if len(valid) == 1 else None
+
+
 def capture_sources(config, out):
     try:
         from playwright.sync_api import sync_playwright
@@ -60,22 +71,39 @@ def capture_sources(config, out):
                         page = context.new_page()
                         # Evidence belongs to this URL, including when HTML follows a PDF.
                         images, region_texts = [], []
+                        pdf_session_attempted = False
                         try:
                             # PDF attachment uses browser request, preserving the same session.
                             if urlparse(url).path.lower().endswith(".pdf"):
                                 import pymupdf
-                                response = get(context.request, url, timeout=PAGE_LOAD_TIMEOUT_MS, max_redirects=0)
-                                pdf_url=url
-                                for _ in range(3):
-                                    if response.status not in (301,302,303,307,308):break
-                                    target=urljoin(pdf_url,response.headers.get('location',''))
-                                    if not allowed(target,domains) or target==pdf_url:raise ValueError('PDF redirect left registered domain or looped')
-                                    pdf_url=target;response=get(context.request,pdf_url,timeout=PAGE_LOAD_TIMEOUT_MS,max_redirects=0)
+                                def download_pdf(pdf_url, headers=None):
+                                    response = get(context.request, pdf_url, timeout=PAGE_LOAD_TIMEOUT_MS,
+                                                   max_redirects=0, headers=headers or {})
+                                    for _ in range(3):
+                                        if response.status not in (301,302,303,307,308):break
+                                        target=urljoin(pdf_url,response.headers.get('location',''))
+                                        if not allowed(target,domains) or target==pdf_url:
+                                            raise ValueError('PDF redirect left registered domain or looped')
+                                        pdf_url=target
+                                        response=get(context.request,pdf_url,timeout=PAGE_LOAD_TIMEOUT_MS,
+                                                     max_redirects=0,headers=headers or {})
+                                    return response,pdf_url
+                                response,pdf_url=download_pdf(url)
                                 if response.status != 200:
                                     raise ValueError(f"PDF HTTP {response.status}")
                                 data = response.body()
+                                if not data.startswith(b"%PDF") and (seed := pdf_seed_url(config, source)):
+                                    pdf_session_attempted = True
+                                    seed_response=goto(page,seed,wait_until='domcontentloaded',timeout=PAGE_LOAD_TIMEOUT_MS)
+                                    if not seed_response or seed_response.status!=200 or not allowed(page.url,domains):
+                                        raise ValueError('PDF 会话入口不可用')
+                                    page.wait_for_timeout(PAGE_SETTLE_MS)
+                                    response,pdf_url=download_pdf(url,headers={'Referer':page.url})
+                                    if response.status!=200:
+                                        raise ValueError(f'PDF HTTP {response.status}')
+                                    data=response.body()
                                 if not data.startswith(b"%PDF"):
-                                    raise ValueError("附件不是PDF")
+                                    raise ValueError('附件不是PDF（HTTP '+str(response.status)+', Content-Type '+response.headers.get('content-type','unknown')+'）')
                                 (out / f"{page_id}.pdf").write_bytes(data)
                                 doc = pymupdf.open(stream=data, filetype="pdf")
                                 if len(doc) > config.get("max_pdf_pages", 30):
@@ -228,7 +256,10 @@ def capture_sources(config, out):
                                 except Exception:pass # Preserve the original navigation error.
                             message=f'{source["bank"]} {url}: {type(exc).__name__}: {str(exc)[:600]}'
                             errors.append(message)
-                            failures.append(dict(source_id=source['id'],bank=source['bank'],url=url,depth=depth,error=message,retryable=transient(exc)))
+                            failures.append(dict(source_id=source['id'],bank=source['bank'],url=url,depth=depth,
+                                                 error=message,retryable=transient(exc),
+                                                 pdf_session_attempted=pdf_session_attempted,
+                                                 visible_chrome_attempted=config.get('browser_channel')=='chrome'))
                         finally:
                             page.close()
                             save(out / 'capture.json', dict(pages=pages, errors=errors, failures=failures, complete=False))
@@ -240,6 +271,20 @@ def capture_sources(config, out):
         finally:
             browser.close()
     save(out / "capture.json", {"pages": pages, "errors": errors, "failures": failures, "complete": True})
+    if config.get('browser_channel')!='chrome' and any(
+            'HTTP 403' in f['error'] or ('附件不是PDF' in f['error'] and 'text/html' in f['error'])
+            for f in failures) and all(
+            f['retryable'] or 'HTTP 403' in f['error'] or
+            ('附件不是PDF' in f['error'] and 'text/html' in f['error'])
+            for f in failures):
+        from .capture_recovery import resume_sources
+        try:
+            receipt = resume_sources(config, out)
+        except Exception as exc:
+            # Keep the original receipt usable if Chrome is missing or cannot start.
+            print('可见 Chrome 补采未完成，原始证据已保留：'+str(exc), flush=True)
+        else:
+            return receipt['pages'], receipt['errors']
     return pages, errors
 
 

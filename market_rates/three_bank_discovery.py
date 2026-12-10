@@ -20,7 +20,7 @@ def discover(links,out):
         if len(urls)!=1:raise ValueError('Product-link discovery is absent or ambiguous: '+pattern)
         return urls[0]
     with sync_playwright() as pw:
-        browser=pw.chromium.launch(headless=True)
+        browser=pw.chromium.launch(channel='chrome',headless=False,args=['--start-minimized'])
         context=browser.new_context(viewport={'width':1440,'height':1100},locale='en-SG')
         def read(bank,label,url):
             if not allowed(url,domains[bank]):raise ValueError('Discovery left registered bank domain')

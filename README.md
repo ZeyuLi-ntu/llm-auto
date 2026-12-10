@@ -6,15 +6,17 @@
 
 ## 下载哪个文件
 
-打开 [v0.2.3 发布页](https://github.com/ZeyuLi-ntu/llm-auto/releases/tag/v0.2.3)。交接到新电脑时，通常只需下载下面第一项。
+打开 [v0.2.4 发布页](https://github.com/ZeyuLi-ntu/llm-auto/releases/tag/v0.2.4)。交接到新电脑时，通常只需下载下面第一项。
 
 | 文件 | 用途 |
 | --- | --- |
-| [框架与四份 Excel](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.3/llm-auto-v0.2.3-with-excel-20261203.zip) | 推荐安装包。附 2026-12-03 的四份 Excel，首次安装会自动选同一期两份全量表作为底稿。 |
+| [框架与四份 Excel](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.4/llm-auto-v0.2.4-with-excel-20261203.zip) | 推荐安装包。附 2026-12-03 的四份 Excel，首次安装会自动选同一期两份全量表作为底稿。 |
 | [截图和运行档案](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.2/llm-auto-run-records-20261203.zip) | 2026-12-03 的银行截图、PDF、日志和核验报告；仍可单独下载，不因代码补丁重复上传。 |
-| [SHA256SUMS.txt](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.3/SHA256SUMS.txt) | 新安装包的校验值。可以用 PowerShell 的 `Get-FileHash -Algorithm SHA256` 检查下载文件。 |
+| [SHA256SUMS.txt](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.4/SHA256SUMS.txt) | 新安装包的校验值。可以用 PowerShell 的 `Get-FileHash -Algorithm SHA256` 检查下载文件。 |
 
 发布页的 `Source code (zip)` 和 `Source code (tar.gz)` 由 GitHub 自动生成，适合取版本源码。框架安装包包含交接用 Excel，模型由目标电脑自行下载。
+
+已有 v0.2.3 且要续跑本机任务时，把 v0.2.4 解压到另一个目录，只将包内的 `market_rates/capture.py`、`market_rates/capture_recovery.py`、`market_rates/pdf_response.py`、`market_rates/three_bank_discovery.py`、`scripts/capture_fx_promo.py`、`scripts/capture_remaining_board.py`、`scripts/probe_board_all.py`、`scripts/run_three_bank_pilot.py`、`scripts/run_next_bank_pilot.py`、`scripts/run_expansion_bank_pilot.py` 覆盖到原项目同名位置。保留原项目的 `runs`、`outputs`、`config/project.local.json` 和 `inputs/bank-links.xlsx`；同一天双击 `继续上次全量任务.cmd`。
 
 ## 在另一台电脑安装
 
@@ -128,7 +130,8 @@ Ollama 采用本机回环地址，默认 `http://127.0.0.1:11434`，禁止云端
 | `.venv` 缺失、Python 或 Chromium 环境检查失败 | 在当前电脑重新运行 `首次安装.cmd`，再运行环境检查。旧电脑的 `.venv` 与原路径绑定。 |
 | Excel 启动、保存或校验失败 | 确认桌面 Excel 已激活。关闭占用本轮底稿或输出的工作簿，检查项目目录可写、磁盘空间足够，再续跑。若显示具体工作表、单元格或公式校验失败，把阶段日志和相应文件路径交给维护人员。 |
 | 官网网址失效、出现访问验证或页面结构变化 | 打开业务报告或该银行的日志核对来源。官方网址变更时，更新 `inputs/bank-links.xlsx` 的 D 列，再启动新任务。页面结构变化或原文对不上时，把银行、网址和截图一并交给维护人员。 |
-| SCB 显示“页面HTTP 403” | v0.2.3 会用有界面的 Google Chrome 重新采集 SCB。确认 Chrome 已安装；更新程序文件后，同一天双击 `继续上次全量任务.cmd`。若仍返回 403，请用该电脑的 Chrome 手动打开 `inputs/bank-links.xlsx` 中 SCB SGD 促销网址，并保存本轮 SCB 日志交给维护人员；不要把 403 当作利率缺失。 |
+| 官网返回 HTTP 403 | v0.2.4 对共用采集器的官网来源会定向尝试一次有界面的 Google Chrome，并复用其他成功证据。若仍失败，请在本机 Chrome 打开链接表中的对应网址，保留阶段日志交给维护人员；不要把 403 当作无报价。 |
+| PDF 链接返回 HTML 或“附件不是PDF” | 共用采集器会尝试先打开已登记的同银行、同域名产品页，再请求 PDF；有界面的 Chrome 也只补采一次。文件仍须通过 `%PDF` 校验。若仍失败，请保留日志中的 HTTP 状态和 Content-Type，核对官网链接；不要跳过条款继续生成报价。 |
 | 文件生成但结果不对 | 记录银行、币种、期限、产品、金额档和对应单元格，打开该银行来源证据。核实后用相应的人工修正入口处理。 |
 
 **什么时候用续跑、重建或新采集**
