@@ -17,7 +17,7 @@
 
 ## 在另一台电脑运行
 
-1. 准备 Windows 10/11、Python 3.11 或更高版本、桌面 Microsoft Excel、Google Chrome 和 Ollama。OCBC 外币挂牌使用 Chrome。
+1. 准备 Windows 10/11、Python 3.11 或更高版本、已激活的桌面 Microsoft Excel、Google Chrome 和 Ollama。实时银行采集统一使用有界面的 Chrome。
 2. 将源码解压到本地可写目录，双击 `首次安装.cmd`，等待依赖和浏览器安装完成。
 3. 在 Ollama 下载 `qwen3.5:4b`，例如运行 `ollama pull qwen3.5:4b`。框架只向模型发送文字。
 4. 双击 `检查本机运行环境.cmd`。检查通过后，双击 `一键运行.cmd`，重新访问官网并生成本次四份 Excel。

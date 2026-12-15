@@ -6,23 +6,23 @@
 
 ## 下载哪个文件
 
-打开 [v0.2.4 发布页](https://github.com/ZeyuLi-ntu/llm-auto/releases/tag/v0.2.4)。交接到新电脑时，通常只需下载下面第一项。
+打开 [v0.2.5 发布页](https://github.com/ZeyuLi-ntu/llm-auto/releases/tag/v0.2.5)。交接到新电脑时，通常只需下载下面第一项。
 
 | 文件 | 用途 |
 | --- | --- |
-| [框架与四份 Excel](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.4/llm-auto-v0.2.4-with-excel-20261203.zip) | 推荐安装包。附 2026-12-03 的四份 Excel，首次安装会自动选同一期两份全量表作为底稿。 |
+| [框架与四份 Excel](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.5/llm-auto-v0.2.5-with-excel-20261203.zip) | 推荐安装包。附 2026-12-03 的四份 Excel，首次安装会自动选同一期两份全量表作为底稿；这些历史表不代表下载当天的利率。 |
 | [截图和运行档案](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.2/llm-auto-run-records-20261203.zip) | 2026-12-03 的银行截图、PDF、日志和核验报告；仍可单独下载，不因代码补丁重复上传。 |
-| [SHA256SUMS.txt](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.4/SHA256SUMS.txt) | 新安装包的校验值。可以用 PowerShell 的 `Get-FileHash -Algorithm SHA256` 检查下载文件。 |
+| [SHA256SUMS.txt](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.5/SHA256SUMS.txt) | 新安装包的校验值。可以用 PowerShell 的 `Get-FileHash -Algorithm SHA256` 检查下载文件。 |
 
 发布页的 `Source code (zip)` 和 `Source code (tar.gz)` 由 GitHub 自动生成，适合取版本源码。框架安装包包含交接用 Excel，模型由目标电脑自行下载。
 
-已有 v0.2.3 且要续跑本机任务时，把 v0.2.4 解压到另一个目录，只将包内的 `market_rates/capture.py`、`market_rates/capture_recovery.py`、`market_rates/pdf_response.py`、`market_rates/three_bank_discovery.py`、`scripts/capture_fx_promo.py`、`scripts/capture_remaining_board.py`、`scripts/probe_board_all.py`、`scripts/run_three_bank_pilot.py`、`scripts/run_next_bank_pilot.py`、`scripts/run_expansion_bank_pilot.py` 覆盖到原项目同名位置。保留原项目的 `runs`、`outputs`、`config/project.local.json` 和 `inputs/bank-links.xlsx`；同一天双击 `继续上次全量任务.cmd`。
+已有 v0.2.4 且要续跑本机任务时，把 v0.2.5 解压到另一个目录，将包内的 `market_rates` 和 `scripts` 文件夹复制到原项目并覆盖同名程序文件。保留原项目的 `runs`、`outputs`、`config/project.local.json` 和 `inputs/bank-links.xlsx`；同一天双击 `继续上次全量任务.cmd`。新安装时可以直接解压完整包并双击 `首次安装.cmd`。
 
 ## 在另一台电脑安装
 
 GitHub 发布包的选择、校验及下载步骤见 [GitHub 下载与复现](docs/GitHub下载与复现.md)。
 
-完整流程需要 Windows 10/11、Python 3.11+（本次测试使用 3.12）、桌面 Microsoft Excel、Google Chrome、Ollama 和可访问银行官网的网络。Chrome 用于 OCBC 外币挂牌，其他采集也会使用首次安装配置的 Playwright Chromium。电脑需要能在当前用户下启动桌面 Excel。框架独立运行，无需 Codex、Node.js 或 OpenAI API。
+完整流程需要 Windows 10/11、Python 3.11+（本次测试使用 3.12）、桌面 Microsoft Excel、Google Chrome、Ollama 和可访问银行官网的网络。实时网页、PDF、挂牌和外币促销采集均使用有界面的 Google Chrome；环境检查仍可用无界面模式探测浏览器。电脑需要能在当前用户下启动并激活桌面 Excel。框架独立运行，无需 Codex、Node.js 或 OpenAI API。
 
 1. 下载仓库并解压到本地可写目录，例如 `D:\llm-auto`，不要放在压缩包内运行。
 2. 安装 Python（启用 Python Launcher 或加入 PATH）、桌面 Excel（完成首次启动和激活）、Google Chrome 和 Ollama。
