@@ -89,19 +89,18 @@ def capture_sources(config, out):
                                                      max_redirects=0,headers=headers or {})
                                     return response,pdf_url
                                 response,pdf_url=download_pdf(url)
-                                if response.status != 200:
-                                    raise ValueError(f"PDF HTTP {response.status}")
-                                data = response.body()
-                                if not data.startswith(b"%PDF") and (seed := pdf_seed_url(config, source)):
+                                data = response.body() if response.status == 200 else b''
+                                if (response.status in (403,567) or
+                                    (response.status == 200 and not data.startswith(b"%PDF"))) and (seed := pdf_seed_url(config, source)):
                                     pdf_session_attempted = True
                                     seed_response=goto(page,seed,wait_until='domcontentloaded',timeout=PAGE_LOAD_TIMEOUT_MS)
                                     if not seed_response or seed_response.status!=200 or not allowed(page.url,domains):
                                         raise ValueError('PDF 会话入口不可用')
                                     page.wait_for_timeout(PAGE_SETTLE_MS)
                                     response,pdf_url=download_pdf(url,headers={'Referer':page.url})
-                                    if response.status!=200:
-                                        raise ValueError(f'PDF HTTP {response.status}')
-                                    data=response.body()
+                                    data=response.body() if response.status == 200 else b''
+                                if response.status != 200:
+                                    raise ValueError(f'PDF HTTP {response.status}')
                                 if not data.startswith(b"%PDF"):
                                     raise ValueError('附件不是PDF（HTTP '+str(response.status)+', Content-Type '+response.headers.get('content-type','unknown')+'）')
                                 (out / f"{page_id}.pdf").write_bytes(data)
@@ -272,9 +271,10 @@ def capture_sources(config, out):
             browser.close()
     save(out / "capture.json", {"pages": pages, "errors": errors, "failures": failures, "complete": True})
     if config.get('browser_channel')!='chrome' and any(
-            'HTTP 403' in f['error'] or ('附件不是PDF' in f['error'] and 'text/html' in f['error'])
+            'HTTP 403' in f['error'] or 'HTTP 567' in f['error'] or
+            ('附件不是PDF' in f['error'] and 'text/html' in f['error'])
             for f in failures) and all(
-            f['retryable'] or 'HTTP 403' in f['error'] or
+            f['retryable'] or 'HTTP 403' in f['error'] or 'HTTP 567' in f['error'] or
             ('附件不是PDF' in f['error'] and 'text/html' in f['error'])
             for f in failures):
         from .capture_recovery import resume_sources

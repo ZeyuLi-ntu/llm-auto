@@ -20,6 +20,7 @@ BOC_MOBILE_TERMS='.trs_editor_view > ul:has-text("定期存款促销利率有效
 def configuration(links,out):
     from playwright.sync_api import sync_playwright
     cfg=load('config/project.local.json');cfg['models'].update(num_ctx=32768,num_predict=8192)
+    cfg['browser_channel']='chrome'
     cfg.update(extraction_profile='multi-bank-literal-v1',transcribe_rate_units=True,expected_banks=list(BANKS),products=[],sources=[],
        tenor_map={'UOB/uob-sgd-promo/10M':'9M','BOC/boc-sgd-welcome/4M':'3M','BOC/boc-sgd-welcome/8M':'9M'},
        pilot=dict(no_publication=True,scope='UOB, ICBC, BOC SGD flat-rate promotions; board and step-up excluded'))

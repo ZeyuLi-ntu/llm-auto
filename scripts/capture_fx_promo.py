@@ -27,7 +27,7 @@ def capture(out,banks):
             (out/bank).rename(out/(bank+'-failed-'+datetime.now().strftime('%H%M%S%f')))
         batch=BoardCapture(out/bank);batch.prefix=out.name+'-'+bank+'-'
         with sync_playwright() as pw:
-            b=pw.chromium.launch(headless=True,args=['--disable-http2']);ctx=b.new_context(viewport={'width':1700,'height':1900},device_scale_factor=2,locale='en-SG');ctx.set_default_timeout(CONTENT_TIMEOUT_MS)
+            b=pw.chromium.launch(channel='chrome',headless=False,args=['--start-minimized']);ctx=b.new_context(viewport={'width':1700,'height':1900},device_scale_factor=2,locale='en-SG');ctx.set_default_timeout(CONTENT_TIMEOUT_MS)
             try:
                 def open_page(key,url):
                     p,page=batch.open(ctx,bank,key,url);page['rate_type']='promo';return p,page

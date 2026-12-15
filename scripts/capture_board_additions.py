@@ -17,7 +17,7 @@ def capture(discovery,out,modern_sources=False,icbc_hlf_modern=False,banks=None)
     discovery=Path(discovery);out=Path(out);ev=out/'evidence';ev.mkdir(parents=True,exist_ok=False);pages=[];sections=[];tasks=[];errors=[]
     now=datetime.now(timezone.utc).isoformat()
     with sync_playwright() as pw:
-        b=pw.chromium.launch(headless=True,args=['--disable-http2'])
+        b=pw.chromium.launch(channel='chrome',headless=False,args=['--start-minimized'])
         try:
             for key,bank,indices in [('CITI-SGD-board','CITI',[7]),('ICBC-others-board','ICBC',[90]),('CIMB-others-board','CIMB',range(7))]:
                 if banks and bank not in banks:continue

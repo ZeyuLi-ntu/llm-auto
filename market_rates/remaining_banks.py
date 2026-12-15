@@ -8,6 +8,7 @@ BANKS={'BEA':'bea-sgd-promo','CITI':'citi-sgd-promo','HSBC':'hsbc-sgd-promo',
 
 def configuration(bank,links=str(bank_links())):
     cfg=load('config/project.local.json');cfg['models'].update(num_ctx=32768,num_predict=8192)
+    cfg['browser_channel']='chrome'
     cfg.update(extraction_profile='multi-bank-literal-v1',transcribe_rate_units=True,expected_banks=[bank],products=[],sources=[],
        pdf_rate_products=[],pdf_rate_pages={},tenor_map={},pilot=dict(no_publication=True,scope=bank+' public SGD promotions; unavailable/app-only rates stay missing'))
     pid=BANKS[bank]

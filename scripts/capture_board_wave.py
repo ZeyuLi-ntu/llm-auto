@@ -46,7 +46,7 @@ def capture(discovery,out,modern_sources=False,ocbc_modern=False,icbc_hlf_modern
     discovery=Path(discovery);out=Path(out);ev=out/'evidence';ev.mkdir(parents=True,exist_ok=False)
     sections=[];pages=[];tasks=[];errors=[];now=datetime.now(timezone.utc).isoformat()
     with sync_playwright() as pw:
-        b=pw.chromium.launch(headless=True,args=['--disable-http2']);ctx=b.new_context(viewport={'width':1440,'height':1700},device_scale_factor=1.5,locale='en-SG')
+        b=pw.chromium.launch(channel='chrome',headless=False,args=['--start-minimized']);ctx=b.new_context(viewport={'width':1440,'height':1700},device_scale_factor=1.5,locale='en-SG')
         try:
             enrolled=[s for s in SECTIONS if not modern_sources or s[4] not in ['maybank-sgd-board','scb-fx-board']]
             if ocbc_modern:enrolled=[s for s in enrolled if s[1]!='OCBC']

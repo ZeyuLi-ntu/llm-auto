@@ -90,6 +90,15 @@ class DurableRecoveryTests(TestCase):
             if not ready:raise RuntimeError('无法连接本地Ollama')
             return 42
         self.assertEqual(journal.run('model',model,recover_model=lambda:ready.append(True),delays=(0,)),42)
+    def test_excel_busy_retries_only_three_stage_attempts(self):
+        self.assertEqual(reason(RuntimeError('0x80010001 (RPC_E_CALL_REJECTED)')),'excel_busy')
+        calls=[]
+        def busy():
+            calls.append(1)
+            raise RuntimeError('Call was rejected by callee (RPC_E_CALL_REJECTED)')
+        with self.assertRaisesRegex(CommandFailed,'TASK_RECOVERY_EXHAUSTED'):
+            Journal(self.root).run('excel-busy',busy,delays=(0,0,0,0),sleep=lambda _:None)
+        self.assertEqual(len(calls),3)
     def test_permanent_404_does_not_retry(self):
         self.assertIsNone(reason(ValueError('HTTP 404')))
         self.assertIsNone(reason(ValueError('内容定位不唯一')))

@@ -22,7 +22,7 @@ def capture(out):
         if len(rows)!=1:raise ValueError('Source ambiguity')
         return rows[0]['url']
     with sync_playwright() as pw:
-        b=pw.chromium.launch(headless=True);ctx=b.new_context(viewport={'width':1440,'height':1800},locale='en-SG',device_scale_factor=1.5)
+        b=pw.chromium.launch(channel='chrome',headless=False,args=['--start-minimized']);ctx=b.new_context(viewport={'width':1440,'height':1800},locale='en-SG',device_scale_factor=1.5)
         def open_page(u,label):
             from urllib.parse import urlsplit
             host=urlsplit(u).hostname

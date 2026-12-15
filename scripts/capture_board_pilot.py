@@ -20,7 +20,7 @@ def main():
         return found[0]
     pages=[]
     with sync_playwright() as pw:
-        browser=pw.chromium.launch(headless=True)
+        browser=pw.chromium.launch(channel='chrome',headless=False,args=['--start-minimized'])
         context=browser.new_context(viewport={'width':1440,'height':1100},locale='en-SG')
         def open_page(url,bank,label):
             from urllib.parse import urlsplit

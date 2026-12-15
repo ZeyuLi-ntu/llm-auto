@@ -10,7 +10,7 @@ def capture(out,banks=None):
     batch=BoardCapture(out);banks=banks or ['ICBC','HLF']
     def url(bank,cur='SGD'):return rate_url(bank,cur,'board')
     with sync_playwright() as pw:
-        browser=pw.chromium.launch(headless=True,args=['--disable-http2'])
+        browser=pw.chromium.launch(channel='chrome',headless=False,args=['--start-minimized'])
         ctx=browser.new_context(viewport={'width':1600,'height':1600},device_scale_factor=2,locale='en-SG')
         try:
             if 'ICBC' in banks:

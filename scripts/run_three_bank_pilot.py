@@ -23,6 +23,7 @@ PRODUCTS = [
 def config_for(links,discovery_dir='runs/three-bank-discovery'):
     from market_rates.table_validation import sha
     c = load('config/project.local.json')
+    c['browser_channel']='chrome'
     c['models'].update(num_ctx=32768, num_predict=8192, max_text_chars=20000, max_images=1)
     c['extraction_profile'] = 'multi-bank-literal-v1'
     c['expected_banks'] = ['RHB','CIMB','HLF']

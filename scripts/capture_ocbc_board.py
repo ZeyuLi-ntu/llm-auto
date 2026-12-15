@@ -30,11 +30,8 @@ def capture(out, links):
         return t['id']
 
     with sync_playwright() as pw:
-        # OCBC's cross-origin rates API rejects the bundled headless browser's
-        # preflight, while installed Chrome succeeds with its ordinary UA.
-        # Keep the unavailable-source branch below for genuine API outages.
-        try:browser = pw.chromium.launch(channel='chrome',headless=True)
-        except Exception:browser = pw.chromium.launch(headless=True)
+        # OCBC's cross-origin rates API needs installed, visible Chrome.
+        browser = pw.chromium.launch(channel='chrome',headless=False,args=['--start-minimized'])
         probe=browser.new_page()
         user_agent=probe.evaluate('navigator.userAgent').replace('HeadlessChrome/','Chrome/')
         probe.close()

@@ -20,6 +20,7 @@ def reason(error):
     # Data validation failures are never repaired by blindly rerunning a model.
     if re.search(r'证据被修改|证据.*校验失败|hash mismatch|Source evidence modified|内容定位不唯一|字段不匹配',text,re.I):return None
     if re.search(r'无法连接本地Ollama|本地Ollama.*(?:超时|HTTP (?:500|502|503|504))|model.*(?:timed out|connection)',text,re.I):return 'local_model'
+    if re.search(r'0x80010001|RPC_E_CALL_REJECTED|0x8001010A|RPC_E_SERVERCALL_RETRYLATER',text,re.I):return 'excel_busy'
     if transient(error):return 'network'
     if '官网持续变化' in text:return 'source_changing'
     return None
@@ -107,7 +108,7 @@ class Journal:
                 value=operation()
             except Exception as exc:
                 why=reason(exc)
-                if why is None or attempt==len(delays):
+                if why is None or attempt==len(delays) or (why=='excel_busy' and attempt>=2):
                     self.record(key,'failed',str(exc))
                     if why:raise CommandFailed('TASK_RECOVERY_EXHAUSTED：自动恢复已达上限，已保存进度。'+str(exc)) from exc
                     raise

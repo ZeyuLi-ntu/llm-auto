@@ -103,6 +103,28 @@ class NetworkRetryTests(TestCase):
             with self.assertRaisesRegex(ValueError,'不能作为断网重试'):
                 resume_sources(config,evidence)
 
+    def test_saved_hlb_567_retries_only_failed_sources_in_visible_chrome(self):
+        with TemporaryDirectory() as temp:
+            evidence=Path(temp)
+            base='https://www.hlbank.com.sg'
+            for suffix,marker in [('/rates','页面HTTP 567'),('/terms.pdf','PDF HTTP 567')]:
+                url=base+suffix
+                error='HLB '+url+': ValueError: '+marker
+                failure=dict(source_id='HLB-'+suffix.strip('/'),bank='HLB',url=url,depth=0,
+                             error=error,retryable=False,visible_chrome_attempted=False)
+                save(evidence/'capture.json',dict(pages=[],errors=[error],failures=[failure]))
+                config=dict(sources=[dict(id=failure['source_id'],bank='HLB',enabled=True,
+                                          urls=[url],domains=['www.hlbank.com.sg'],max_pages=1)])
+                with patch('market_rates.capture.capture_sources',side_effect=RuntimeError('visible capture')) as capture:
+                    with self.assertRaisesRegex(RuntimeError,'visible capture'):
+                        resume_sources(config,evidence)
+                    self.assertEqual(capture.call_args.args[0]['browser_channel'],'chrome')
+                    self.assertEqual(capture.call_args.args[0]['sources'][0]['urls'],[url])
+                failure['visible_chrome_attempted']=True
+                save(evidence/'capture.json',dict(pages=[],errors=[error],failures=[failure]))
+                with self.assertRaisesRegex(ValueError,'不能作为断网重试'):
+                    resume_sources(config,evidence)
+
     def test_pdf_seed_requires_registered_unique_same_domain_page(self):
         pdf=dict(id='CIMB-terms',bank='CIMB',domains=['www.cimb.com.sg'],
                  urls=['https://www.cimb.com.sg/terms.pdf'])
@@ -136,6 +158,8 @@ class RealBrowserRecoveryTests(TestCase):
                     self.send_response(200);self.send_header('Content-Type','text/html')
                     self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload)
                     return
+                if self.path=='/session-567.pdf' and self.headers.get('Referer')!=cls.base+'/seed':
+                    self.send_response(567);self.end_headers();return
                 if self.path=='/flaky' and cls.hits[self.path]<3:
                     self.send_response(503);self.end_headers();return
                 if self.path in ('/terms.pdf','/branch') and cls.offline:
@@ -181,6 +205,17 @@ class RealBrowserRecoveryTests(TestCase):
         self.assertEqual(len(pages),2)
         self.assertEqual(self.hits['/session.pdf'],2)
         self.assertTrue(list((self.root/'evidence').glob('*.pdf')))
+
+    def test_visible_chrome_pdf_567_uses_registered_page_session(self):
+        config=dict(browser_channel='chrome',sources=[
+            dict(id='HLB-rates',bank='HLB',enabled=True,domains=['127.0.0.1'],
+                 urls=[self.base+'/seed'],max_depth=0,max_pages=1),
+            dict(id='HLB-terms',bank='HLB',enabled=True,domains=['127.0.0.1'],
+                 urls=[self.base+'/session-567.pdf'],max_depth=0,max_pages=1)])
+        pages,errors=capture_sources(config,self.root/'evidence')
+        self.assertEqual(errors,[])
+        self.assertEqual(len(pages),2)
+        self.assertEqual(self.hits['/session-567.pdf'],2)
 
     def test_non_scb_403_auto_recovers_with_visible_chrome(self):
         pages,errors=capture_sources(self.configuration(['/headless-denied']),self.root/'evidence')

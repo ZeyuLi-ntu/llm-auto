@@ -31,7 +31,7 @@ def collect(out):
     from urllib.parse import urlsplit
     out=Path(out)
     if out.exists():raise ValueError('请选择新证据目录')
-    cfg=dict(sources=[dict(id='public-'+bank,bank=bank,enabled=True,urls=urls,
+    cfg=dict(browser_channel='chrome',sources=[dict(id='public-'+bank,bank=bank,enabled=True,urls=urls,
       domains=sorted({urlsplit(u).hostname for u in urls}),max_depth=0,max_pages=len(urls),product_ids=[],settle_ms=1500)
       for bank,urls in public_sources().items() if bank_in_scope(bank)])
     pages,errors=capture_sources(cfg,out/'evidence');evidence_index(pages,out/'evidence')

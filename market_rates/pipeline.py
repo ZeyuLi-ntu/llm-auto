@@ -16,6 +16,7 @@ from .workbook_policy import bank_in_scope
 
 def configuration(path):
     config = load(path)
+    config.setdefault('browser_channel', 'chrome')
     if isinstance(config.get("sources"), str):
         config["sources"] = load(Path(path).parent / config["sources"])
     for key in ('sources', 'products'):

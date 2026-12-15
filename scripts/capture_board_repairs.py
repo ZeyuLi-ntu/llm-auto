@@ -61,7 +61,7 @@ def capture(discovery,out,banks=None):
     specs=[('BEA-others-board','BEA','FX',[0,1]),('BEA-SGD-board','BEA','SGD',[0]),('Maybank-others-board','Maybank','SGD',[3]),('SCB-others-board','SCB','FX',list(range(8))),('CIMB-others-board','CIMB','FX',list(range(7)))]
     if banks:specs=[s for s in specs if s[1] in banks]
     with sync_playwright() as pw:
-        browser=pw.chromium.launch(headless=True,args=['--disable-http2'])
+        browser=pw.chromium.launch(channel='chrome',headless=False,args=['--start-minimized'])
         ctx=browser.new_context(viewport={'width':1440,'height':1600},device_scale_factor=2,locale='en-SG')
         try:
             for key,bank,cur,indices in specs:

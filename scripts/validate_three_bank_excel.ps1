@@ -2,6 +2,7 @@
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'preserve_history_borders.ps1')
 . (Join-Path $PSScriptRoot 'quote_icon_formats.ps1')
+. (Join-Path $PSScriptRoot 'excel_busy_retry.ps1')
 $plan=Get-Content -LiteralPath $PlanPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $dateShift=if($null -eq $plan.date_column_shift){1}else{[int]$plan.date_column_shift}
 $lastCol=if($plan.report_last_col){[int]$plan.report_last_col}else{243}
@@ -79,8 +80,9 @@ function Set-Group($s,$g,[int]$start,[int]$height,[bool]$new){
 $excel=$null;$book=$null;$input=$null;$sourceRainbow=$null
 try{
     $excel=New-Object -ComObject Excel.Application;$excel.Visible=$false;$excel.DisplayAlerts=$false;$excel.EnableEvents=$false;$excel.AskToUpdateLinks=$false;$excel.AutomationSecurity=3;$excel.ScreenUpdating=$false
-    $input=$excel.Workbooks.Open((Join-Path $out 'validation-inputs.xlsx'),0,$true)
-    $book=$excel.Workbooks.Open($plan.report_template,0,$true);$s=$book.Worksheets.Item('SGD促销')
+    $input=Invoke-ExcelBusyRetry -Step '打开输入明细' -Action {$excel.Workbooks.Open((Join-Path $out 'validation-inputs.xlsx'),0,$true)}
+    $book=Invoke-ExcelBusyRetry -Step '打开调研底稿' -Action {$excel.Workbooks.Open($plan.report_template,0,$true)}
+    $s=$book.Worksheets.Item('SGD促销')
     $historyBorders=Read-HistoryBoundaryBorders $s $plan
     Snapshot $s 'A60:F81' 'report-before'
     if($dateShift -eq 1){$s.Columns.Item(3).Insert()|Out-Null;$s.Columns.Item(3).ColumnWidth=$s.Columns.Item(4).ColumnWidth}
@@ -186,7 +188,8 @@ try{
     $rendered=@{};foreach($g in $plan.groups){for($j=0;$j -lt $g.details.Count;$j++){$row=[int]$g.report_row+$j;$rendered['B'+$row]=[string]$s.Cells.Item($row,2).Value2}}
     $rendered|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $out 'rendered-values.json') -Encoding UTF8
     $s.Activate()|Out-Null;$excel.Goto($s.Range('A'+$first),$true);$book.SaveAs($plan.report_output,51);$book.Close($false);$book=$null
-    $book=$excel.Workbooks.Open($plan.rainbow_template,0,$true);$rs=$book.Worksheets.Item('SGD Promotional Rate')
+    $book=Invoke-ExcelBusyRetry -Step '打开彩虹表底稿' -Action {$excel.Workbooks.Open($plan.rainbow_template,0,$true)}
+    $rs=$book.Worksheets.Item('SGD Promotional Rate')
     $input.Worksheets.Item(1).Copy([Type]::Missing,$book.Worksheets.Item($book.Worksheets.Count))
     # Keep a source worksheet copy in memory for formatting, then remove before saving.
     $rs.Copy([Type]::Missing,$book.Worksheets.Item($book.Worksheets.Count));$sourceRainbow=$book.Worksheets.Item($book.Worksheets.Count)

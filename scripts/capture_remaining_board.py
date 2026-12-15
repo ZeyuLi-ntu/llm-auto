@@ -50,7 +50,7 @@ def capture(root,banks):
         def section(key,cur,rows,ids,page,layout,**extra):
             batch.sections.append(dict(id=batch.prefix+key,bank=bank,currency=cur,rows=rows,task_ids=ids,page_id=page['id'],layout=layout,product_id=bank.lower()+'-'+cur.lower()+'-board',**extra))
         with sync_playwright() as pw:
-            browser=pw.chromium.launch(headless=True,args=['--disable-http2']);ctx=browser.new_context(viewport={'width':1700,'height':1700},device_scale_factor=2,locale='en-SG');ctx.set_default_timeout(CONTENT_TIMEOUT_MS)
+            browser=pw.chromium.launch(channel='chrome',headless=False,args=['--start-minimized']);ctx=browser.new_context(viewport={'width':1700,'height':1700},device_scale_factor=2,locale='en-SG');ctx.set_default_timeout(CONTENT_TIMEOUT_MS)
             try:
                 if bank=='DBS':
                     p,page=batch.open(ctx,bank,'fx',rate_url('DBS','others','board'))

@@ -73,7 +73,8 @@ def resume_sources(config, evidence, *, retry_scb_403_in_chrome=False):
     by_id={s['id']:s for s in config['sources']}
     def chrome_retry(failure):
         source=by_id.get(failure['source_id'])
-        access_denied=('页面HTTP 403' in failure['error'] or 'PDF HTTP 403' in failure['error'])
+        access_denied=any(marker in failure['error'] for marker in
+                          ('页面HTTP 403', 'PDF HTTP 403', '页面HTTP 567', 'PDF HTTP 567'))
         html_pdf=('附件不是PDF' in failure['error'] and 'text/html' in failure['error']
                   and (source is None or failure.get('pdf_session_attempted')
                        or pdf_seed_url(config,source) is None))

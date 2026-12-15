@@ -21,6 +21,7 @@ BANKS={'OCBC':('ocbc-sgd-promo','SGD Time Deposit Promotion','#section-rates'),
 def configuration(links,out):
     from playwright.sync_api import sync_playwright
     cfg=load('config/project.local.json');cfg['models'].update(num_ctx=32768,num_predict=8192)
+    cfg['browser_channel']='chrome'
     cfg.update(extraction_profile='multi-bank-literal-v1',transcribe_rate_units=True,expected_banks=list(BANKS),products=[],sources=[],pdf_rate_products=['hlb-sgd-promo'],pdf_rate_pages={'hlb-sgd-promo':[1]},pilot=dict(no_publication=True,scope='OCBC, HLB, SBI SGD promotions and linked campaign terms'))
     out=Path(out);out.mkdir(parents=True)
     with sync_playwright() as pw:
