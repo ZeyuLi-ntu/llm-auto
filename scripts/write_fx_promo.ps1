@@ -1,5 +1,6 @@
 ﻿param([Parameter(Mandatory=$true)][string]$PlanPath)
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'excel_busy_retry.ps1')
 . (Join-Path $PSScriptRoot 'quote_icon_formats.ps1')
 . (Join-Path $PSScriptRoot 'board_history_layout.ps1')
 . (Join-Path $PSScriptRoot 'rate_delta_columns.ps1')
@@ -15,12 +16,15 @@ function Put($s,$cells){foreach($c in $cells){Assign $s.Range([string]$c.address
 function Picture($s,$area,$name){$ps=$s.PageSetup;$old=@($ps.PrintArea,$ps.Orientation,$ps.Zoom,$ps.FitToPagesWide,$ps.FitToPagesTall);try{$ps.PrintArea=$area;$ps.Orientation=2;$ps.Zoom=$false;$ps.FitToPagesWide=1;$ps.FitToPagesTall=1;$s.ExportAsFixedFormat(0,(Join-Path $out ($name+'.pdf')),0,$true,$false)}finally{$ps.PrintArea=$old[0];$ps.Orientation=$old[1];$ps.Zoom=$old[2];$ps.FitToPagesWide=$old[3];$ps.FitToPagesTall=$old[4]}}
 function Color($hex){return [Convert]::ToInt32($hex.Substring(0,2),16)+256*[Convert]::ToInt32($hex.Substring(2,2),16)+65536*[Convert]::ToInt32($hex.Substring(4,2),16)}
 try{
- $excel=New-Object -ComObject Excel.Application;$excel.Visible=$false;$excel.DisplayAlerts=$false;$excel.EnableEvents=$false;$excel.AutomationSecurity=3;$excel.AskToUpdateLinks=$false;$excel.ScreenUpdating=$false
- $inputs=$excel.Workbooks.Open((Join-Path $out 'fx-inputs.xlsx'),0,$true);$books+=,$inputs
+ $excel=Invoke-ExcelBusyRetry -Step '启动外币 Excel' -RequireResult -Action {New-Object -ComObject Excel.Application}
+ Invoke-ExcelBusyRetry -Step '初始化外币 Excel' -Action {$excel.Visible=$false;$excel.DisplayAlerts=$false;$excel.EnableEvents=$false;$excel.AutomationSecurity=3;$excel.AskToUpdateLinks=$false;$excel.ScreenUpdating=$false}
+ $inputs=Invoke-ExcelBusyRetry -Step '打开外币输入' -RequireResult -Action {$excel.Workbooks.Open((Join-Path $out 'fx-inputs.xlsx'),0,$true)};$books+=,$inputs
  foreach($kind in @('report','rainbow')){
-  $w=$excel.Workbooks.Open($p.($kind+'_template'),0,$true);$books+=,$w
+  Write-Host ('外币插表：'+$kind)
+  $w=Invoke-ExcelBusyRetry -Step ('打开外币模板 '+$kind) -RequireResult -Action {$excel.Workbooks.Open($p.($kind+'_template'),0,$true)};$books+=,$w
   if($kind -eq 'report'){Picture $w.Worksheets.Item('USD促销') 'B39:G60' 'before-usd-promo'}else{Picture $w.Worksheets.Item('USD Rate + Other Currency Rates') 'I2:K21' 'before-usd-rainbow'}
-  $w.SaveAs($p.($kind+'_output'),51)
+  $candidate=Join-Path $out ('.fx-write-'+$kind+'-'+[guid]::NewGuid().ToString('N')+'.xlsx')
+  Invoke-ExcelBusyRetry -Step ('创建外币候选副本 '+$kind) -Action {$w.SaveAs($candidate,51)}
   $inputs.Worksheets.Item(1).Copy([Type]::Missing,$w.Worksheets.Item($w.Worksheets.Count))|Out-Null
   if($w.Worksheets.Item($w.Worksheets.Count).Name -cne $p.input_sheet){throw 'Input sheet name collision; formulas would reference stale inputs'}
   if($kind -eq 'report'){
@@ -116,8 +120,21 @@ try{
    foreach($t in $p.extra_titles){Picture $s ('A'+$t.row+':O'+([int]$t.row+3)) ($t.currency+'-extra-rainbow-preview')}
   }
   if($kind -eq 'report'){Format-OrdinaryMaybankBoard $w;$sgdDeltaResults=Restore-SGDTargetDeltas $w;$sgdDeltaResults|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $out 'sgd-delta-rebuild.json') -Encoding UTF8;$deltaResults=Restore-RateDeltas $w;$deltaResults|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $out 'delta-rebuild.json') -Encoding UTF8;$excel.CalculateFull()}
-  $w.Save();$w.Close($false);$books=@($books|Where-Object {$_ -ne $w})
+  Invoke-ExcelBusyRetry -Step ('保存外币副本 '+$kind) -Action {$w.Save()}
+  Invoke-ExcelBusyRetry -Step ('关闭外币副本 '+$kind) -Action {$w.Close($false)};$books=@($books|Where-Object {$_ -ne $w})
+  Move-Item -LiteralPath $candidate -Destination $p.($kind+'_output') -Force
  }
  $checks|ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $out 'native-checks.json') -Encoding UTF8;Write-Output ('Native FX checks passed: '+$checks.Count)
-}catch{Write-Output $_.ScriptStackTrace;throw}finally{foreach($w in $books){try{$w.Close($false)}catch{}};if($null -ne $excel){$excel.Quit();[Runtime.InteropServices.Marshal]::FinalReleaseComObject($excel)|Out-Null};[GC]::Collect();[GC]::WaitForPendingFinalizers()}
-foreach($kind in @('report','rainbow')){if((Get-FileHash -LiteralPath $p.($kind+'_template')).Hash.ToLower() -ne $p.($kind+'_sha256')){throw 'Original changed'}}
+}catch{Write-Output $_.ScriptStackTrace;throw}finally{
+ foreach($w in $books){try{Invoke-ExcelBusyRetry -Step '清理外币工作簿' -MaxAttempts 3 -Action {$w.Close($false)}}catch{Write-Warning $_.Exception.Message}}
+ if($null -ne $excel){
+  try{Invoke-ExcelBusyRetry -Step '退出外币 Excel' -MaxAttempts 3 -Action {$excel.Quit()}}catch{Write-Warning $_.Exception.Message}
+  try{[Runtime.InteropServices.Marshal]::FinalReleaseComObject($excel)|Out-Null}catch{Write-Warning $_.Exception.Message}
+ }
+ [GC]::Collect();[GC]::WaitForPendingFinalizers()
+}
+foreach($kind in @('report','rainbow')){
+ $stream=[IO.File]::OpenRead($p.($kind+'_template'));$hasher=[Security.Cryptography.SHA256]::Create()
+ try{$hash=[BitConverter]::ToString($hasher.ComputeHash($stream)).Replace('-','').ToLowerInvariant()}finally{$stream.Dispose();$hasher.Dispose()}
+ if($hash -ne $p.($kind+'_sha256')){throw 'Original changed'}
+}

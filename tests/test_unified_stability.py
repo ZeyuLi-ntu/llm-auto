@@ -103,6 +103,7 @@ class DurableRecoveryTests(TestCase):
         self.assertIsNone(reason(ValueError('HTTP 404')))
         self.assertIsNone(reason(ValueError('内容定位不唯一')))
         self.assertIsNone(reason(ValueError('TASK_RECOVERY_EXHAUSTED ERR_CONNECTION_RESET')))
+        self.assertIsNone(reason(ValueError('OFFICE_ACTIVATION_BLOCKED RPC_E_CALL_REJECTED')))
     def test_batch_preserves_long_network_cause_across_process_boundary(self):
         from market_rates.capture_recovery import raise_capture_failures
         with self.assertRaises(ConnectionError) as caught:

@@ -10,6 +10,7 @@ from .table_validation import sha
 from .report_xml import Book
 from .report_format import format_report, infer_date
 from .rainbow_format import format_rainbow, SGD_PROMO_POLICY
+from .office_dialog_guard import OfficeActivationGuard
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / 'config/format-templates.local.json'
@@ -20,9 +21,13 @@ def validate_native_books(files, staging):
     manifest=Path(staging)/'native-open-input.json'
     result_path=Path(staging)/'native-open-check.json'
     save(manifest,{'files':{k:str(v) for k,v in files.items()}})
-    subprocess.run(['powershell','-NoProfile','-ExecutionPolicy','Bypass','-File',
-                    str(ROOT/'scripts/check_delivery_excel.ps1'),'-Manifest',str(manifest),
-                    '-Out',str(result_path)],check=True)
+    # This function is also called directly by run_all, without execute().
+    # Own the guard here so it covers Excel startup, checks and shutdown on
+    # every production entry path, rather than relying on an outer command.
+    with OfficeActivationGuard(Path(staging)/'office-activation-guard.log'):
+        subprocess.run(['powershell','-STA','-NoProfile','-ExecutionPolicy','Bypass','-File',
+                        str(ROOT/'scripts/check_delivery_excel.ps1'),'-Manifest',str(manifest),
+                        '-Out',str(result_path)],check=True,timeout=600)
     result=load(result_path)
     if not result.get('passed'):
         raise ValueError('交付文件未通过 Excel 原生打开检查')

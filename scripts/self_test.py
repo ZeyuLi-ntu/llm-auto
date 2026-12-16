@@ -10,6 +10,7 @@ from market_rates.runtime import ROOT,ensure_configuration
 from market_rates.table_validation import sha
 from market_rates.input_sheets import create
 from market_rates.delivery import prepare_templates,publish_four,verify_delivery
+from market_rates.workbook_namespace_repair import repair_generated_report
 from market_rates.multi_bank_validation import plan_multi
 from market_rates.board_wide_plan import plan as board_plan
 from market_rates.fx_promo_plan import plan as fx_plan
@@ -42,6 +43,7 @@ def main():
             sgd=plan_multi(out/'sources/sgd',report,rainbow,out/'inspection.json',out/'sgd')
             create(out/'sgd','validation')
             call('powershell','-NoProfile','-ExecutionPolicy','Bypass','-File',ROOT/'scripts/validate_three_bank_excel.ps1','-PlanPath',out/'sgd/table-validation-plan.json')
+            repair_generated_report(out/'sgd/table-validation-plan.json')
             call(sys.executable,'-m','scripts.check_three_bank_validation','--plan',out/'sgd/table-validation-plan.json')
             done('SGD：明细、调研表、汇总、彩虹表及保存回读')
         else:sgd=load(out/'sgd/table-validation-plan.json')
@@ -49,6 +51,7 @@ def main():
             board=board_plan(out/'sources/board',out/'board',sgd)
             create(out/'board','board')
             call('powershell','-NoProfile','-ExecutionPolicy','Bypass','-File',ROOT/'scripts/write_board_wide.ps1','-PlanPath',out/'board/table-validation-plan.json')
+            repair_generated_report(out/'board/table-validation-plan.json')
             call(sys.executable,'-m','scripts.check_board_wide','--output',out/'board')
             done('挂牌：全部币种、金额档位、期限及保存回读')
         else:board=load(out/'board/table-validation-plan.json')
@@ -56,6 +59,7 @@ def main():
         create(out/'fx','fx')
         if not (args.resume and (out/'fx/fx-checks.json').is_file()):
             call('powershell','-NoProfile','-ExecutionPolicy','Bypass','-File',ROOT/'scripts/write_fx_promo.ps1','-PlanPath',out/'fx/table-validation-plan.json')
+        repair_generated_report(out/'fx/table-validation-plan.json')
         call(sys.executable,'-m','scripts.check_fx_promo','--out',out/'fx')
         done('外币促销：报价、DBS加点公式及保存回读')
         from market_rates.premier_sync import sync_premier

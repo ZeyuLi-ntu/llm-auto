@@ -1,5 +1,5 @@
 {
-  "mode": "selected",
+  "mode": "latest",
   "report": "inputs/baseline-report.xlsx",
   "rainbow": "inputs/baseline-rainbow.xlsx"
 }

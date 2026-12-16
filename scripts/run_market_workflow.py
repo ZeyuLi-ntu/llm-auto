@@ -72,7 +72,7 @@ def main():
             print((work/(name+'.log')).read_text(encoding='utf8',errors='replace'),flush=True)
             if code not in allowed:raise RuntimeError(name+'失败，详情见 '+str(work/(name+'.log')))
             return
-        execute(args,cwd=ROOT,env=env,log_path=work/(name+'.log'),allowed=allowed)
+        return execute(args,cwd=ROOT,env=env,log_path=work/(name+'.log'),allowed=allowed)
     def stage(key,fn):
         return recovered_stage(journal,manifest,state,key,fn,recover_model=lambda:command(['powershell','-NoProfile','-File','scripts/start_local_model.ps1'],'模型检查'))
     try:
@@ -171,9 +171,16 @@ def main():
             planned=load(plan);planned['inherited_board_plan']=manifest['inherited_board_plan'];planned['unified_predecessor']=manifest.get('unified_predecessor');save(plan,planned)
         stage('输入明细',lambda:command([read_python,'-X','utf8','-m','scripts.build_validation_inputs',out],'生成输入明细'))
         stage('生成Excel',lambda:command(['powershell','-NoProfile','-File','scripts/validate_three_bank_excel.ps1','-PlanPath',plan,'-Retry'],'生成Excel副本'))
+        stage('修复工作簿命名空间',lambda:command([read_python,'-X','utf8','-m','market_rates.workbook_namespace_repair','--plan',plan],'修复工作簿命名空间'))
         def precheck():
-            command([read_python,'-X','utf8','-m','scripts.check_three_bank_validation','--plan',plan],'保存文件检查',(0,1))
-            checks=load(out/'table-validation-checks.json')
+            checks_path=out/'table-validation-checks.json'
+            previous_time=checks_path.stat().st_mtime_ns if checks_path.exists() else None
+            code=command([read_python,'-X','utf8','-m','scripts.check_three_bank_validation','--plan',plan],'保存文件检查',(0,1))
+            if not checks_path.exists() or checks_path.stat().st_mtime_ns==previous_time:
+                log=work/'保存文件检查.log'
+                tail=log.read_text(encoding='utf8',errors='replace')[-3000:]
+                raise RuntimeError(f'保存文件检查中断（退出码 {code}），没有产生本次检查结果。\n{tail}\n完整日志：{log}')
+            checks=load(checks_path)
             failed=[c['name'] for c in checks['checks'] if not c['passed'] and c['name']!='原表有效样式保持']
             if failed:raise ValueError('插表检查未通过：'+str(failed))
         stage('文件初检',precheck)

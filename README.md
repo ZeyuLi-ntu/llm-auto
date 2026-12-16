@@ -1,4 +1,4 @@
-# llm-auto：纯文字 LLM 市场利率采集
+# llm-auto v0.3：纯文字 LLM 市场利率采集
 
 使用本机 Ollama 读取银行网页文字、HTML 表格和 PDF 文本，生成调研表和彩虹表。模型请求只含文字；截图仅保留产品表、必要说明区域和 PDF 整页，供人工查看，同一表或 PDF 页的文字任务共用图片，不再逐行逐格截图。网页原文、原始 PDF 和校验值仍保存。图片型 PDF、没有可读文字的来源或未通过核对的结果会提示处理，不生成虚构的视觉结果。
 
@@ -6,26 +6,25 @@
 
 ## 下载哪个文件
 
-打开 [v0.2.5 发布页](https://github.com/ZeyuLi-ntu/llm-auto/releases/tag/v0.2.5)。交接到新电脑时，通常只需下载下面第一项。
+打开 [v0.3 发布页](https://github.com/ZeyuLi-ntu/llm-auto/releases/tag/v0.3)，下载完整框架包。该版本的 Source code ZIP 也包含完整源码和首次运行所需的历史底稿、格式样板。
 
 | 文件 | 用途 |
 | --- | --- |
-| [框架与四份 Excel](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.5/llm-auto-v0.2.5-with-excel-20261203.zip) | 推荐安装包。附 2026-12-03 的四份 Excel，首次安装会自动选同一期两份全量表作为底稿；这些历史表不代表下载当天的利率。 |
-| [截图和运行档案](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.2/llm-auto-run-records-20261203.zip) | 2026-12-03 的银行截图、PDF、日志和核验报告；仍可单独下载，不因代码补丁重复上传。 |
-| [SHA256SUMS.txt](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.2.5/SHA256SUMS.txt) | 新安装包的校验值。可以用 PowerShell 的 `Get-FileHash -Algorithm SHA256` 检查下载文件。 |
+| [v0.3 完整 Windows 框架](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.3/llm-auto-v0.3-windows.zip) | 完整源码、运行入口、锁定依赖、银行链接表、历史底稿、样板和测试；不需要逐个叠加旧补丁。 |
+| [SHA256SUMS.txt](https://github.com/ZeyuLi-ntu/llm-auto/releases/download/v0.3/SHA256SUMS.txt) | 下载包的 SHA256 校验值。 |
 
-发布页的 `Source code (zip)` 和 `Source code (tar.gz)` 由 GitHub 自动生成，适合取版本源码。框架安装包包含交接用 Excel，模型由目标电脑自行下载。
+历史 Excel 资产用于首次运行和离线测试，不代表下载当天的利率。虚拟环境、模型权重和浏览器在目标电脑安装，个人配置和采集诊断档案不包含在发布包中。
 
-已有 v0.2.4 且要续跑本机任务时，把 v0.2.5 解压到另一个目录，将包内的 `market_rates` 和 `scripts` 文件夹复制到原项目并覆盖同名程序文件。保留原项目的 `runs`、`outputs`、`config/project.local.json` 和 `inputs/bank-links.xlsx`；同一天双击 `继续上次全量任务.cmd`。新安装时可以直接解压完整包并双击 `首次安装.cmd`。
+已有旧版本时，先备份项目，再更新程序并重新运行 `首次安装.cmd`。保留个人 `config/*.local.json`、`runs`、`outputs`、`history` 和自己编辑的 `inputs/bank-links.xlsx`；不要用随包历史底稿覆盖自己的底稿。v0.3只会将完全未改动的旧出厂输入配置备份升级为自动沿用，手动保存的输入路径保留。
 
 ## 在另一台电脑安装
 
 GitHub 发布包的选择、校验及下载步骤见 [GitHub 下载与复现](docs/GitHub下载与复现.md)。
 
-完整流程需要 Windows 10/11、Python 3.11+（本次测试使用 3.12）、桌面 Microsoft Excel、Google Chrome、Ollama 和可访问银行官网的网络。实时网页、PDF、挂牌和外币促销采集均使用有界面的 Google Chrome；环境检查仍可用无界面模式探测浏览器。电脑需要能在当前用户下启动并激活桌面 Excel。框架独立运行，无需 Codex、Node.js 或 OpenAI API。
+完整流程需要 Windows 10/11、Python 3.11+（本次测试使用 3.12）、桌面 Microsoft Excel、Google Chrome、Ollama 和可访问银行官网的网络。实时网页、PDF、挂牌和外币促销采集均使用有界面的 Google Chrome；环境检查仍可用无界面模式探测浏览器。电脑需要能在当前用户下启动桌面 Excel 并允许自动化调用。请先完成 Office 首次启动设置；框架会监护已识别的激活提示，持续阻塞时仍需处理目标电脑的 Office 环境。框架独立运行，无需 Codex、Node.js 或 OpenAI API。
 
 1. 下载仓库并解压到本地可写目录，例如 `D:\llm-auto`，不要放在压缩包内运行。
-2. 安装 Python（启用 Python Launcher 或加入 PATH）、桌面 Excel（完成首次启动和激活）、Google Chrome 和 Ollama。
+2. 安装 Python（启用 Python Launcher 或加入 PATH）、桌面 Excel（完成首次启动，确认可正常使用）、Google Chrome 和 Ollama。
 3. 双击 `首次安装.cmd`。它会找可用的 Python 3.11+，建立本项目的 `.venv`，按 `requirements.lock` 安装依赖和 Chromium，并创建本机配置。
 4. 按下方教程安装 Ollama 和 `qwen3.5:4b`。已安装的同名权重可以复用。模型权重由 Ollama 在目标电脑下载。
 5. 双击 `检查本机运行环境.cmd`。检查通过后运行 `一键运行.cmd`。环境检查会启动两种浏览器及桌面 Excel，并让本机模型返回一条结构化回答，记录在 `data/standalone-check.json`。
@@ -101,14 +100,14 @@ Ollama 采用本机回环地址，默认 `http://127.0.0.1:11434`，禁止云端
 
 ### 1. 开始一次新的采集
 
-1. 确认银行官网可访问、Ollama 可用，并保存和关闭要作为底稿的 Excel。首次运行含 Excel 的安装包时，默认采用 `inputs/latest-20261203/` 内的两份全量表。
-2. 如需换底稿，双击 `选择处理文件.cmd`，选择同一期的 `全量_调研.xlsx` 和 `全量_彩虹表.xlsx` 后保存。若要自动接续最近一次完整交付，勾选“沿用上次完整输出”。
+1. 确认银行官网可访问、Ollama 可用，并保存和关闭要作为底稿的 Excel。首次没有完整输出时，采用 `inputs/baseline-report.xlsx` 和 `inputs/baseline-rainbow.xlsx`；这些是历史底稿。
+2. 如需换底稿，双击 `选择处理文件.cmd`，选择同一期的 `全量_调研.xlsx` 和 `全量_彩虹表.xlsx` 后保存。默认勾选“沿用上次完整输出”，新任务自动采用最近成功交付的两份全量表。运行开头会打印两份实际输入路径；要固定文件时取消该选项再保存。
 3. 双击 **`一键运行.cmd`**。窗口会依次显示环境检查、新元促销、挂牌、外币促销、Premier 同步和格式整理。运行期间保持电脑唤醒，同一个项目一次只运行一个任务。
 4. 采集完成后，窗口会列出本次的四个文件路径。默认会打开格式对齐调研表，有缺项或待核条件时会先打开业务完整性报告。生成和回读大表时 Excel 可能数分钟没有新输出，先查看当前阶段日志，再判断要不要干预。
 
 ### 2. 查看并核对结果
 
-打开控制台给出的 `outputs/all-日期-时间-编号/`。若窗口已关闭，可打开 `outputs/latest-all.json`，复制其中的 `output` 路径到资源管理器。归档包里的 12 月 3 日表是历史结果，本次日期以这轮交付和报告为准。
+打开控制台给出的 `outputs/all-日期-时间-编号/`。若窗口已关闭，可打开 `outputs/latest-all.json`，复制其中的 `output` 路径到资源管理器。随包底稿是历史资产，本次资料日期以新采集的交付和报告为准。
 
 | 文件或页面 | 怎么用 |
 | --- | --- |
@@ -153,7 +152,7 @@ Ollama 采用本机回环地址，默认 `http://127.0.0.1:11434`，禁止云端
 
 | 要找的内容 | 从哪里打开 |
 | --- | --- |
-| 随包的四份 Excel | `inputs/latest-20261203/`。两份全量版用于接续历史，两份格式对齐版用于查看和交付。 |
+| 随包历史 Excel | `inputs/baseline-*.xlsx` 是完整底稿；`templates/*.xlsx` 是格式样板；`examples/expected/*.xlsx` 是历史格式对照。 |
 | 换电脑前的截图和日志 | 解压运行档案 ZIP，打开 `运行档案/20261203/打开运行档案.html`。保留档案的目录结构，路径会随解压位置自动匹配。 |
 | 新一次运行的四份 Excel 和报告 | `outputs/all-日期-时间-编号/`。先看 `业务完整性检查.html`，再从 `查看运行记录.html` 查来源和阶段日志。 |
 | 本次任务尚未完成的日志 | `runs/all-日期-时间-编号/`。同一天排除临时故障后，可双击 `继续上次全量任务.cmd`。 |

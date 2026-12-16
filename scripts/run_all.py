@@ -253,6 +253,10 @@ def run(args):
                 snapshot=Path(inputs[kind])
                 if not snapshot.is_file() or sha(snapshot)!=original['sha256']:
                     raise ValueError(f'底稿快照缺失或已修改：{snapshot}。请恢复原快照或启动新任务。')
+            original_inputs=input_plan.get('original_inputs',{})
+            print('\n本次调研输入：'+original_inputs.get('report',{}).get('path',inputs['report']),flush=True)
+            print('本次彩虹表输入：'+original_inputs.get('rainbow',{}).get('path',inputs['rainbow']),flush=True)
+            print('本次输入快照：'+str(Path(seed['final_output'])),flush=True)
             start_model(work,env)
             def check_run_inputs():
                 save_preflight(work/'preflight.json',inputs=inputs,links=link_snapshot,model_probe=args.mode=='live')

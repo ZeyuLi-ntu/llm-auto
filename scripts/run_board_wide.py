@@ -20,7 +20,7 @@ def main():
     try:
         if not args.resume:plan(source,out,base)
         state['status']='running';state.pop('error',None);save(out/'workflow.json',state);rt=runtimes();env=dict(os.environ,PSModulePath='')
-        for label,cmd in [('报价输入',[rt['validation_python'],'-X','utf8','-m','scripts.build_board_inputs',str(out)]),('Excel副本',['powershell','-NoProfile','-ExecutionPolicy','Bypass','-File','scripts/write_board_wide.ps1','-PlanPath',str(out/'table-validation-plan.json')]),('保存后回读',[rt['validation_python'],'-X','utf8','-m','scripts.check_board_wide','--output',str(out)])]:
+        for label,cmd in [('报价输入',[rt['validation_python'],'-X','utf8','-m','scripts.build_board_inputs',str(out)]),('Excel副本',['powershell','-NoProfile','-ExecutionPolicy','Bypass','-File','scripts/write_board_wide.ps1','-PlanPath',str(out/'table-validation-plan.json')]),('修复工作簿命名空间',[rt['validation_python'],'-X','utf8','-m','market_rates.workbook_namespace_repair','--plan',str(out/'table-validation-plan.json')]),('保存后回读',[rt['validation_python'],'-X','utf8','-m','scripts.check_board_wide','--output',str(out)])]:
             if label not in state['completed']:
                 subprocess.run(cmd,env=env,cwd=ROOT,check=True);state['completed'].append(label);save(out/'workflow.json',state)
         from scripts.finalize_board_rows import finalize

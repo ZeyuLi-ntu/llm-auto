@@ -21,3 +21,8 @@ migration/copy-manifest.json
 migration/
 迁移状态.txt
 迁移验证报告.html
+
+# Local-only incident handoff requested by the user; never upload.
+/AGENTS.md
+/LOCAL_HANDOFF.md
+/docs/local-incidents/

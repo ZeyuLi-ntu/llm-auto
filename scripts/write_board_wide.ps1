@@ -1,5 +1,6 @@
 ﻿param([Parameter(Mandatory=$true)][string]$PlanPath)
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'excel_busy_retry.ps1')
 . (Join-Path $PSScriptRoot 'quote_icon_formats.ps1')
 . (Join-Path $PSScriptRoot 'board_history_layout.ps1')
 $p=Get-Content -LiteralPath $PlanPath -Raw -Encoding UTF8|ConvertFrom-Json

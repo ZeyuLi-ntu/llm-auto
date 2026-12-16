@@ -1,4 +1,4 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $env:PYTHONUTF8='1'
 Add-Type -AssemblyName System.Windows.Forms
@@ -25,7 +25,7 @@ $boxes=@{}
 foreach($item in @(@('report','调研表',55),@('rainbow','彩虹表',105))){
  $key=$item[0];$y=[int]$item[2]
  $label=New-Object Windows.Forms.Label;$label.Text=$item[1];$label.SetBounds(20,$y,65,25);$form.Controls.Add($label)
- $box=New-Object Windows.Forms.TextBox;$box.SetBounds(90,$y,590,25);$box.Text=if($cfg.$key){$cfg.$key}else{$plan.($key+'_output')};$form.Controls.Add($box);$boxes[$key]=$box
+ $box=New-Object Windows.Forms.TextBox;$box.SetBounds(90,$y,590,25);$box.Text=if($auto.Checked){$plan.($key+'_output')}elseif($cfg.$key){$cfg.$key}else{$plan.($key+'_output')};$form.Controls.Add($box);$boxes[$key]=$box
  $browse=New-Object Windows.Forms.Button;$browse.Text='选择…';$browse.SetBounds(690,($y-2),65,28);$browse.Tag=$box
  $browse.Add_Click({$dialog=New-Object Windows.Forms.OpenFileDialog;$dialog.Filter='Excel文件 (*.xlsx)|*.xlsx';$dialog.CheckFileExists=$true;if($dialog.ShowDialog() -eq 'OK'){$this.Tag.Text=$dialog.FileName;$auto.Checked=$false};$dialog.Dispose()});$form.Controls.Add($browse)
 }

@@ -5,11 +5,45 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
+import subprocess
 
-from market_rates.delivery import publish_four, verify_delivery
+from market_rates.delivery import publish_four, verify_delivery, validate_native_books
+from market_rates.common import save
 
 
 class DeliveryTests(TestCase):
+    def test_native_check_owns_guard_without_outer_runner(self):
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp);active=[]
+            class Guard:
+                def __init__(self,path):self.path=path
+                def __enter__(self):active.append(self)
+                def __exit__(self,*args):active.pop()
+            def native(command,**kwargs):
+                self.assertEqual(len(active),1)
+                self.assertEqual(active[0].path,root/'office-activation-guard.log')
+                self.assertEqual(kwargs,dict(check=True,timeout=600))
+                save(command[command.index('-Out')+1],dict(passed=True,file_count=1))
+            with patch('market_rates.delivery.OfficeActivationGuard',Guard),patch('market_rates.delivery.subprocess.run',side_effect=native):
+                result=validate_native_books({'report':root/'report.xlsx'},root)
+            self.assertTrue(result['passed']);self.assertFalse(active)
+
+    def test_native_failure_still_exits_guard_and_blocks_delivery(self):
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp);active=[]
+            class Guard:
+                def __init__(self,path):pass
+                def __enter__(self):active.append(True)
+                def __exit__(self,*args):active.pop()
+            def native(command,**kwargs):
+                self.assertTrue(active)
+                raise subprocess.CalledProcessError(1,command)
+            with patch('market_rates.delivery.OfficeActivationGuard',Guard),patch('market_rates.delivery.subprocess.run',side_effect=native):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    validate_native_books({'report':root/'report.xlsx'},root)
+            self.assertFalse(active)
+            self.assertTrue((root/'native-open-input.json').exists())
+
     def test_four_files_resume_and_changed_input_rejected(self):
         with TemporaryDirectory() as tmp:
             root=Path(tmp)

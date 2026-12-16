@@ -3,9 +3,12 @@ import argparse
 from collections import defaultdict
 from copy import copy
 import html
+from io import BytesIO
 import json
 from pathlib import Path
 import re
+from zipfile import ZipFile, BadZipFile
+from xml.etree import ElementTree as ET
 import openpyxl
 from openpyxl.worksheet.formula import ArrayFormula
 from openpyxl.formula import Tokenizer
@@ -77,6 +80,27 @@ def formula_after(formula,plan,own=False):
     return '='+''.join(t.value for t in tokens)
 
 STYLE={}
+def checked_workbook(path, *, data_only=False):
+    """Name the broken OOXML member when Excel produced an unreadable file."""
+    try:
+        # An openpyxl parse error otherwise leaves the Windows file locked.
+        return openpyxl.load_workbook(BytesIO(Path(path).read_bytes()), data_only=data_only)
+    except (ET.ParseError, BadZipFile) as exc:
+        try:
+            with ZipFile(path) as archive:
+                damaged=archive.testzip()
+                if damaged:
+                    raise ValueError(f'工作簿 {path} 的 {damaged} 校验失败') from exc
+                for member in archive.namelist():
+                    if member.endswith(('.xml', '.rels')):
+                        try:
+                            ET.fromstring(archive.read(member))
+                        except ET.ParseError as xml_exc:
+                            raise ValueError(f'工作簿 {path} 内的 {member} 无法解析：{xml_exc}。请保留此文件以便修复，不要覆盖原始底稿。') from exc
+        except BadZipFile:
+            raise ValueError(f'工作簿 {path} 不是完整的 xlsx 文件') from exc
+        raise ValueError(f'工作簿 {path} 无法读取：{exc}') from exc
+
 def style(c):
     key=(id(c.parent.parent),tuple(c._style or ()))
     if key not in STYLE:STYLE[key]=tuple(copy(getattr(c,k)) for k in ['font','fill','border','alignment','protection'])+(c.number_format,)
@@ -96,8 +120,8 @@ def check(path):
     deltas={v['source']:v for v in plan.get('deltas',[])}
     cached_books={}
     for kind in ['report','rainbow']:
-        a=openpyxl.load_workbook(plan[kind+'_template']);b=openpyxl.load_workbook(plan[kind+'_output'])
-        ac=openpyxl.load_workbook(plan[kind+'_template'],data_only=True);bc=openpyxl.load_workbook(plan[kind+'_output'],data_only=True);cached_books[kind]=bc
+        a=checked_workbook(plan[kind+'_template']);b=checked_workbook(plan[kind+'_output'])
+        ac=checked_workbook(plan[kind+'_template'],data_only=True);bc=checked_workbook(plan[kind+'_output'],data_only=True);cached_books[kind]=bc
         add(kind+' 原始文件未修改',sha(plan[kind+'_template'])==plan[kind+'_sha256'])
         add(kind+' 工作表名称与顺序保持',b.sheetnames==a.sheetnames+[plan['input_sheet']])
         if kind=='report':
@@ -177,7 +201,7 @@ def check(path):
     for g in plan['groups']:
         value=cached_books['report']['SGD促销'].cell(g['report_row'],3).value
         add('保存后的调研主报价 '+g['id'],abs(value-float(g['main_pct'])/100)<1e-12,value)
-    rb=cached_books['rainbow']['SGD Promotional Rate'];baseline=openpyxl.load_workbook(plan['rainbow_template'],data_only=True)['SGD Promotional Rate']
+    rb=cached_books['rainbow']['SGD Promotional Rate'];baseline=checked_workbook(plan['rainbow_template'],data_only=True)['SGD Promotional Rate']
     for rg in plan['rainbow_groups']:
         last=None;ties=[]
         for block in rg['blocks']:

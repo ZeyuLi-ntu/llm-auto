@@ -77,7 +77,22 @@ function Set-Group($s,$g,[int]$start,[int]$height,[bool]$new){
     if($plan.manual_notes.($g.id)){$s.Cells.Item($start,2).Value2=[string]($s.Cells.Item($start,2).Value2+"`n人工备注："+$plan.manual_notes.($g.id));$s.Rows.Item($start).RowHeight=90}
     $s.Rows.Item($start).RowHeight=if($plan.manual_notes.($g.id) -or $g.bank -eq 'BOC' -or @($g.details|Where-Object {$_.reference_quote}).Count){90}elseif($g.bank -eq 'Maybank'){80}else{58}
 }
-$excel=$null;$book=$null;$input=$null;$sourceRainbow=$null
+$excel=$null;$book=$null;$input=$null;$sourceRainbow=$null;$officeWatcher=$null
+$watcherStop=Join-Path $out 'office-activation-watcher.stop'
+$watcherReady=Join-Path $out 'office-activation-watcher.ready'
+Remove-Item -LiteralPath $watcherStop,$watcherReady -ErrorAction SilentlyContinue
+$watcherLog=Join-Path $out 'office-activation-watcher.log'
+$watcherError=Join-Path $out 'office-activation-watcher-error.log'
+$watcherScript=Join-Path $PSScriptRoot 'close_office_activation_wizard.ps1'
+$officeWatcher=Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-File',('"'+$watcherScript+'"'),'-StopPath',('"'+$watcherStop+'"'),'-ReadyPath',('"'+$watcherReady+'"'),'-LogPath',('"'+$watcherLog+'"')) -RedirectStandardError $watcherError -WindowStyle Hidden -PassThru
+for($wait=0;$wait -lt 100 -and -not (Test-Path -LiteralPath $watcherReady);$wait++){
+    if($officeWatcher.HasExited){throw ('Office 弹窗处理器启动失败；查看 '+$watcherError)}
+    Start-Sleep -Milliseconds 100
+}
+if(-not (Test-Path -LiteralPath $watcherReady)){
+    Stop-Process -Id $officeWatcher.Id -Force -ErrorAction SilentlyContinue
+    throw ('Office 弹窗处理器未就绪；查看 '+$watcherError)
+}
 try{
     $excel=New-Object -ComObject Excel.Application;$excel.Visible=$false;$excel.DisplayAlerts=$false;$excel.EnableEvents=$false;$excel.AskToUpdateLinks=$false;$excel.AutomationSecurity=3;$excel.ScreenUpdating=$false
     $input=Invoke-ExcelBusyRetry -Step '打开输入明细' -Action {$excel.Workbooks.Open((Join-Path $out 'validation-inputs.xlsx'),0,$true)}
@@ -264,4 +279,16 @@ try{
     $checks|ConvertTo-Json -Depth 8|Set-Content -LiteralPath (Join-Path $out 'native-checks.json') -Encoding UTF8
     Write-Output ('原生检查通过：'+$checks.Count+'项。')
 }catch{Write-Output $_.ScriptStackTrace;throw}
-finally{foreach($b in @($book,$input)){if($null -ne $b){$b.Close($false)|Out-Null}};if($null -ne $excel){$excel.Quit();[Runtime.InteropServices.Marshal]::FinalReleaseComObject($excel)|Out-Null};[GC]::Collect();[GC]::WaitForPendingFinalizers()}
+finally{
+    try{
+        foreach($b in @($book,$input)){if($null -ne $b){$b.Close($false)|Out-Null}}
+        if($null -ne $excel){$excel.Quit();[Runtime.InteropServices.Marshal]::FinalReleaseComObject($excel)|Out-Null}
+        [GC]::Collect();[GC]::WaitForPendingFinalizers()
+    }finally{
+        Set-Content -LiteralPath $watcherStop -Value 'stop' -Encoding ASCII
+        if($null -ne $officeWatcher){
+            if(-not $officeWatcher.WaitForExit(3000)){Stop-Process -Id $officeWatcher.Id -Force -ErrorAction SilentlyContinue}
+            $officeWatcher.Dispose()
+        }
+    }
+}

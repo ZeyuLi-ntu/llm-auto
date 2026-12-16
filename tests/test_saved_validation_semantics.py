@@ -1,13 +1,37 @@
 """Excel serialization changes are harmless; real rule or freeze changes are not."""
 from copy import deepcopy
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import TestCase
 from xml.etree.ElementTree import fromstring
+from zipfile import ZipFile
 
 from openpyxl import Workbook
 from openpyxl.formatting.rule import IconSet, Rule
 from openpyxl.worksheet.views import Pane
 
-from scripts.check_three_bank_validation import icon_cells, icon_signature, pane_signature, same_preserved_value
+from scripts.check_three_bank_validation import checked_workbook, icon_cells, icon_signature, pane_signature, same_preserved_value
+from scripts.diagnose_workbook_xml import inspect
+
+
+class BrokenWorkbookDiagnosticsTests(TestCase):
+    def test_reports_the_exact_ooxml_member_without_modifying_the_file(self):
+        with TemporaryDirectory() as folder:
+            good=Path(folder)/'good.xlsx'
+            Workbook().save(good)
+            bad=Path(folder)/'bad.xlsx'
+            with ZipFile(good) as source, ZipFile(bad,'w') as target:
+                for member in source.infolist():
+                    data=source.read(member.filename)
+                    if member.filename=='xl/worksheets/sheet1.xml':
+                        data=data.replace(b'<sheetData>',b'<unknown:broken/><sheetData>')
+                    target.writestr(member,data)
+            original=bad.read_bytes()
+            with self.assertRaisesRegex(ValueError,r'bad\.xlsx.*xl/worksheets/sheet1\.xml.*unbound prefix'):
+                checked_workbook(bad)
+            self.assertEqual(inspect(bad)['member'],'xl/worksheets/sheet1.xml')
+            self.assertIsNone(inspect(good)['error'])
+            self.assertEqual(bad.read_bytes(),original)
 
 
 class PremierFormulaSemanticsTests(TestCase):

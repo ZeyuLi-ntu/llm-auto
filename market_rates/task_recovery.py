@@ -12,15 +12,17 @@ import threading
 from datetime import datetime,timezone
 from .common import save
 from .network_retry import transient
+from .office_dialog_guard import OfficeActivationGuard
 
 def reason(error):
     text=str(error)
     if 'TASK_RECOVERY_EXHAUSTED' in text or 'CAPTURE_REQUIRES_REVIEW' in text:return None
+    if 'OFFICE_ACTIVATION_BLOCKED' in text:return None
     if 'TASK_WORKER_TIMEOUT' in text:return 'worker_timeout'
     # Data validation failures are never repaired by blindly rerunning a model.
     if re.search(r'证据被修改|证据.*校验失败|hash mismatch|Source evidence modified|内容定位不唯一|字段不匹配',text,re.I):return None
     if re.search(r'无法连接本地Ollama|本地Ollama.*(?:超时|HTTP (?:500|502|503|504))|model.*(?:timed out|connection)',text,re.I):return 'local_model'
-    if re.search(r'0x80010001|RPC_E_CALL_REJECTED|0x8001010A|RPC_E_SERVERCALL_RETRYLATER',text,re.I):return 'excel_busy'
+    if re.search(r'0x80010001|RPC_E_CALL_REJECTED|0x8001010A|RPC_E_SERVERCALL_RETRYLATER|0x800AC472',text,re.I):return 'excel_busy'
     if transient(error):return 'network'
     if '官网持续变化' in text:return 'source_changing'
     return None
@@ -41,6 +43,16 @@ def _stop_child_tree(process):
     process.wait(timeout=20)
 
 def execute(cmd,*,cwd,env,log_path,allowed=(0,),idle_timeout=None):
+    # The outer runner watches for this exact Office dialog throughout each
+    # child stage, including native style checks after Excel generation.
+    if os.name=='nt' and env.get('RATE_OFFICE_DIALOG_GUARD')!='1':
+        guard_log=Path(log_path).parent/'office-activation-guard.log'
+        child_env=dict(env,RATE_OFFICE_DIALOG_GUARD='1',RATE_OFFICE_DIALOG_GUARD_LOG=str(guard_log))
+        with OfficeActivationGuard(guard_log):
+            return _execute_unguarded(cmd,cwd=cwd,env=child_env,log_path=log_path,allowed=allowed,idle_timeout=idle_timeout)
+    return _execute_unguarded(cmd,cwd=cwd,env=env,log_path=log_path,allowed=allowed,idle_timeout=idle_timeout)
+
+def _execute_unguarded(cmd,*,cwd,env,log_path,allowed=(0,),idle_timeout=None):
     if idle_timeout is None:
         idle_timeout=600 if any(str(x).startswith(('scripts.capture_','scripts.probe_')) for x in cmd) else 1800
     log_path=Path(log_path);log_path.parent.mkdir(parents=True,exist_ok=True)

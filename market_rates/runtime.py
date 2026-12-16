@@ -24,6 +24,19 @@ def ensure_configuration():
             try:
                 with dest.open('x',encoding='utf-8') as stream:stream.write(source.read_text(encoding='utf-8-sig'))
             except FileExistsError:pass
+    # The original shipped default used relative baseline paths. The file
+    # chooser always saves absolute paths, so do not migrate manual choices.
+    selection=ROOT/'config/input-workbooks.local.json'
+    original=selection.read_bytes()
+    legacy=dict(mode='selected',report='inputs/baseline-report.xlsx',rainbow='inputs/baseline-rainbow.xlsx')
+    if json.loads(original.decode('utf-8-sig'))==legacy:
+        backup=selection.with_name('input-workbooks.before-auto-default.local.json')
+        try:
+            with backup.open('xb') as stream:stream.write(original)
+        except FileExistsError:pass
+        from .common import save
+        save(selection,dict(legacy,mode='latest'))
+        print('已将旧版默认输入升级为“沿用上次完整输出”，原设置已备份。',flush=True)
 
 def runtimes():
     return dict(validation_python=sys.executable,python=sys.executable)
